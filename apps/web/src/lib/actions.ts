@@ -51,9 +51,10 @@ export async function signUp(formData: FormData): Promise<ActionResult> {
     email: formData.get("email"),
     password: formData.get("password"),
     unit: formData.get("unit"),
+    sex: formData.get("sex"),
     coachingAck: formData.get("coaching") === "on" ? "yes" : "",
   });
-  if (!parsed.success) return { error: "Check your name, email, units, and the coaching note." };
+  if (!parsed.success) return { error: "Choose female or male, then check your name, email, and password." };
 
   const passwordProblem = passwordError(parsed.data.password, parsed.data.email);
   if (passwordProblem) return { error: passwordProblem };
@@ -69,6 +70,7 @@ export async function signUp(formData: FormData): Promise<ActionResult> {
         data: {
           display_name: parsed.data.name,
           unit: parsed.data.unit,
+          sex: parsed.data.sex,
           coaching_ack: "yes",
         },
       },
@@ -179,19 +181,35 @@ export async function acknowledgeCoaching() {
 }
 
 export async function saveProfile(formData: FormData): Promise<ActionResult> {
+  const rawSex = formData.get("sex");
   const parsed = profileSchema.safeParse({
     name: formData.get("name"),
     unit: formData.get("unit"),
+    sex: rawSex === "female" || rawSex === "male" ? rawSex : undefined,
   });
   if (!parsed.success) return { error: "Check the name and units." };
   const viewer = await getViewer();
   if (!viewer) return { error: "Log in again." };
 
   const supabase = await createSupabase();
-  const { error } = await supabase
-    .from("profiles")
-    .update({ display_name: parsed.data.name, unit: parsed.data.unit })
-    .eq("id", viewer.id);
+  if (parsed.data.sex) {
+    await supabase.auth.updateUser({ data: { sex: parsed.data.sex } });
+  }
+  const profile = {
+    display_name: parsed.data.name,
+    unit: parsed.data.unit,
+    ...(parsed.data.sex ? { sex: parsed.data.sex } : {}),
+  };
+  const { error } = await supabase.from("profiles").update(profile).eq("id", viewer.id);
+  if (error && parsed.data.sex && columnMissing(error, "sex")) {
+    const retry = await supabase
+      .from("profiles")
+      .update({ display_name: parsed.data.name, unit: parsed.data.unit })
+      .eq("id", viewer.id);
+    if (retry.error) return { error: "The profile could not be saved." };
+    revalidatePath("/app", "layout");
+    return { ok: true };
+  }
   if (error) return { error: "The profile could not be saved." };
   revalidatePath("/app", "layout");
   return { ok: true };

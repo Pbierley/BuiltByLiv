@@ -18,6 +18,7 @@ export function AdminStudio({
   username,
   qrUrl,
   invites,
+  sex,
 }: {
   programs: { id: string; title: string }[];
   workouts: Workout[];
@@ -30,6 +31,7 @@ export function AdminStudio({
     invitedAt: string;
     status: "invited" | "already_had_account";
   }[];
+  sex: "female" | "male" | null;
 }) {
   const [section, setSection] = useState<Section>("workouts");
   const [waiting, setWaiting] = useState(
@@ -37,7 +39,7 @@ export function AdminStudio({
   );
 
   return (
-    <div className="min-h-full flex-1 bg-background">
+    <div className={cn("min-h-full flex-1 bg-background", sex === "male" && "theme-blue")}>
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
           <div>

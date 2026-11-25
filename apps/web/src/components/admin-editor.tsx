@@ -15,6 +15,7 @@ import {
   type MovementDraft,
 } from "@/components/circuit-editor";
 import { VideoUpload } from "@/components/video-upload";
+import { UploadScreen } from "@/components/upload-screen";
 import {
   WorkoutComposer,
   type VideoClip,
@@ -78,6 +79,7 @@ export function AdminEditor({
   );
   const [published, setPublished] = useState(exercise?.published ?? true);
   const [saved, setSaved] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
   const clip = editing ? videos[editing.id] : draftVideo;
 
   function clearDraftVideo() {
@@ -198,14 +200,18 @@ export function AdminEditor({
     if (!file) return;
     const body = new FormData();
     body.set("file", file);
-    void uploadExerciseVideo(exerciseId, body).then((result) => {
-      setError(result.error ?? "");
-      if (!result.error) router.refresh();
-    });
+    setUploading("Uploading the video");
+    void uploadExerciseVideo(exerciseId, body)
+      .then((result) => {
+        setError(result.error ?? "");
+        if (!result.error) router.refresh();
+      })
+      .finally(() => setUploading(null));
   }
 
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      {uploading ? <UploadScreen label={uploading} /> : null}
       <aside className="grid content-start gap-6">
         <div className="grid gap-2">
           <p className="text-xs uppercase tracking-[0.16em] text-primary">
@@ -304,13 +310,20 @@ export function AdminEditor({
               setError(result.error ?? "The workout could not be created.");
               return;
             }
-            for (const [index, exerciseId] of result.exerciseIds.entries()) {
+            const clipsToUpload = result.exerciseIds.flatMap((exerciseId, index) => {
               const file = clips[created.exercises[index]?.id ?? ""]?.file;
-              if (!file) continue;
-              const body = new FormData();
-              body.set("file", file);
-              const uploaded = await uploadExerciseVideo(exerciseId, body);
-              if (uploaded.error) setError(uploaded.error);
+              return file ? [{ exerciseId, file }] : [];
+            });
+            if (clipsToUpload.length) setUploading("Uploading the videos");
+            try {
+              for (const clip of clipsToUpload) {
+                const body = new FormData();
+                body.set("file", clip.file);
+                const uploaded = await uploadExerciseVideo(clip.exerciseId, body);
+                if (uploaded.error) setError(uploaded.error);
+              }
+            } finally {
+              setUploading(null);
             }
             setCreating(false);
             setSaved(true);
@@ -407,8 +420,13 @@ export function AdminEditor({
           if (draftVideo?.file) {
             const body = new FormData();
             body.set("file", draftVideo.file);
-            const uploaded = await uploadExerciseVideo(result.exerciseId, body);
-            setError(uploaded.error ?? "");
+            setUploading("Uploading the video");
+            try {
+              const uploaded = await uploadExerciseVideo(result.exerciseId, body);
+              setError(uploaded.error ?? "");
+            } finally {
+              setUploading(null);
+            }
           } else {
             setError("");
           }

@@ -27,6 +27,7 @@ export const signUpSchema = z.object({
   email: z.string().trim().email().max(320),
   password: z.string().min(passwordRules.min).max(passwordRules.max),
   unit: z.enum(["lb", "kg"]),
+  sex: z.enum(["female", "male"]),
   coachingAck: z.literal("yes"),
 });
 
@@ -38,6 +39,7 @@ export const signInSchema = z.object({
 export const profileSchema = z.object({
   name: z.string().trim().min(1).max(80),
   unit: z.enum(["lb", "kg"]),
+  sex: z.enum(["female", "male"]).optional(),
 });
 
 export const weighInSchema = z.object({

@@ -20,6 +20,7 @@ export type Viewer = {
   startedAt: string | null;
   programWeek: number;
   currentPhase: number;
+  sex: "female" | "male" | null;
 };
 
 type ExerciseRow = {
@@ -74,6 +75,17 @@ type WorkoutRow = {
   workout_exercises: LinkRow[];
 };
 
+type ProfileRow = {
+  id: string;
+  email: string;
+  display_name: string;
+  unit: "lb" | "kg";
+  role: "member" | "admin";
+  sex?: string | null;
+  coaching_acknowledged_at: string | null;
+  created_at: string;
+};
+
 export async function getViewer(): Promise<Viewer | null> {
   const supabase = await createSupabase();
   const {
@@ -81,11 +93,19 @@ export async function getViewer(): Promise<Viewer | null> {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, email, display_name, unit, role, coaching_acknowledged_at, created_at")
-    .eq("id", user.id)
-    .maybeSingle();
+  const columns = [
+    "id, email, display_name, unit, role, sex, coaching_acknowledged_at, created_at",
+    "id, email, display_name, unit, role, coaching_acknowledged_at, created_at",
+  ];
+  let profile: ProfileRow | null = null;
+  for (const column of columns) {
+    const result = await supabase.from("profiles").select(column).eq("id", user.id).maybeSingle();
+    if (!result.error) {
+      profile = result.data as unknown as ProfileRow | null;
+      break;
+    }
+    if (!schemaMentions(result.error, "sex")) throw result.error;
+  }
   if (!profile) return null;
 
   const { data: entitlement } = await supabase
@@ -126,6 +146,7 @@ export async function getViewer(): Promise<Viewer | null> {
     startedAt: profile.created_at ?? null,
     programWeek: progress.week,
     currentPhase: progress.phase,
+    sex: readSex(profile.sex) ?? readSex(user.user_metadata?.sex),
   };
 }
 
@@ -665,6 +686,10 @@ function circuitMovements(rows: CircuitRow[] | null | undefined): CircuitMovemen
       targetRepsLabel: movement.target_reps_label?.trim() || undefined,
       targetDurationSeconds: movement.target_duration_seconds ?? undefined,
     }));
+}
+
+function readSex(value: unknown): "female" | "male" | null {
+  return value === "female" || value === "male" ? value : null;
 }
 
 function schemaMentions(error: { message?: string; details?: string | null }, name: string) {

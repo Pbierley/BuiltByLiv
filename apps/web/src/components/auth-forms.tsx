@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/field";
 import { UnitToggle } from "@/components/unit-toggle";
+import { SexToggle } from "@/components/sex-toggle";
 import {
   requestPasswordReset,
   signIn,
@@ -40,6 +41,10 @@ export function SignupForm() {
         Use 12 to 72 characters, with a letter and a number. The password is
         hashed before it is stored, and it cannot be read back.
       </p>
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">Female or male</p>
+        <SexToggle />
+      </div>
       <div className="grid gap-2">
         <p className="text-sm font-medium">Units</p>
         <UnitToggle name="unit" />

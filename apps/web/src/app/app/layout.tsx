@@ -24,6 +24,12 @@ async function MemberFrame({ children }: { children: React.ReactNode }) {
   }
   if (!viewer) redirect("/login");
   if (!viewer.acknowledged) redirect("/acknowledge");
-  if (viewer.blocked) return <TrialEnded email={viewer.email} />;
+  if (viewer.blocked) {
+    return (
+      <div className={viewer.sex === "male" ? "theme-blue" : undefined}>
+        <TrialEnded email={viewer.email} />
+      </div>
+    );
+  }
   return <MemberShell viewer={viewer}>{children}</MemberShell>;
 }

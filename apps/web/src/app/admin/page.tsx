@@ -49,6 +49,7 @@ async function AdminFrame() {
       username={payment.username}
       qrUrl={payment.qrUrl}
       invites={invites}
+      sex={viewer.sex}
     />
   );
 }

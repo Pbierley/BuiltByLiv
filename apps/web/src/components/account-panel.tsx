@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/field";
 import { UnitToggle } from "@/components/unit-toggle";
+import { SexToggle } from "@/components/sex-toggle";
 import { membership, venmoNote } from "@/lib/content";
 import { deleteAccount, saveProfile, sendMessage, signOut } from "@/lib/actions";
 
@@ -15,7 +16,14 @@ export function AccountPanel({
   viewer,
   messages,
 }: {
-  viewer: { id: string; name: string; email: string; unit: "lb" | "kg"; statusLabel: string };
+  viewer: {
+    id: string;
+    name: string;
+    email: string;
+    unit: "lb" | "kg";
+    sex: "female" | "male" | null;
+    statusLabel: string;
+  };
   messages: { id: string; from: "liv" | "client"; at: string; body: string }[];
 }) {
   const router = useRouter();
@@ -49,6 +57,10 @@ export function AccountPanel({
         <Field label="Email" htmlFor="email">
           <Input id="email" type="email" className="h-11" value={viewer.email} readOnly />
         </Field>
+        <div className="grid gap-2">
+          <p className="text-sm font-medium">Female or male</p>
+          <SexToggle initial={viewer.sex ?? ""} />
+        </div>
         <div className="grid gap-2">
           <p className="text-sm font-medium">Units</p>
           <UnitToggle initial={viewer.unit} name="unit" />
