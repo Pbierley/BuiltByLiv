@@ -35,8 +35,8 @@ import {
   renameWorkout,
   saveWorkoutWarmup,
   updateExercise,
-  uploadExerciseVideo,
 } from "@/lib/actions";
+import { storeExerciseVideo, videoFileError } from "@/lib/exercise-video";
 import { cn } from "cn";
 
 const trackingTypes: TrackingType[] = ["weight_reps", "reps", "duration"];
@@ -172,39 +172,60 @@ export function AdminEditor({
     setSaved(false);
   }
 
+  function clearStoredPreview(exerciseId: string) {
+    setVideos((current) => {
+      const previous = current[exerciseId];
+      if (previous?.url) URL.revokeObjectURL(previous.url);
+      const next = { ...current };
+      delete next[exerciseId];
+      return next;
+    });
+  }
+
   function attachVideo(file: File | null) {
+    if (file) {
+      const problem = videoFileError(file);
+      if (problem) {
+        setError(problem);
+        setSaved(false);
+        return;
+      }
+    }
     if (!editing) {
       setDraftVideo((current) => {
         if (current?.url) URL.revokeObjectURL(current.url);
         if (!file) return null;
         return { name: file.name, url: URL.createObjectURL(file), file };
       });
+      setError("");
       setSaved(false);
       return;
     }
     const exerciseId = editing.id;
+    if (!file) {
+      clearStoredPreview(exerciseId);
+      return;
+    }
     setVideos((current) => {
       const previous = current[exerciseId];
       if (previous?.url) URL.revokeObjectURL(previous.url);
-      if (!file) {
-        const next = { ...current };
-        delete next[exerciseId];
-        return next;
-      }
       return {
         ...current,
         [exerciseId]: { name: file.name, url: URL.createObjectURL(file), file },
       };
     });
     setSaved(false);
-    if (!file) return;
-    const body = new FormData();
-    body.set("file", file);
+    setError("");
     setUploading("Uploading the video");
-    void uploadExerciseVideo(exerciseId, body)
+    void storeExerciseVideo(exerciseId, file)
       .then((result) => {
         setError(result.error ?? "");
-        if (!result.error) router.refresh();
+        if (result.error) clearStoredPreview(exerciseId);
+        else router.refresh();
+      })
+      .catch(() => {
+        setError("The video could not be uploaded. Stay on this page and try again.");
+        clearStoredPreview(exerciseId);
       })
       .finally(() => setUploading(null));
   }
@@ -314,19 +335,26 @@ export function AdminEditor({
               const file = clips[created.exercises[index]?.id ?? ""]?.file;
               return file ? [{ exerciseId, file }] : [];
             });
+            let uploadError = "";
             if (clipsToUpload.length) setUploading("Uploading the videos");
             try {
               for (const clip of clipsToUpload) {
-                const body = new FormData();
-                body.set("file", clip.file);
-                const uploaded = await uploadExerciseVideo(clip.exerciseId, body);
-                if (uploaded.error) setError(uploaded.error);
+                const problem = videoFileError(clip.file);
+                if (problem) {
+                  uploadError = problem;
+                  continue;
+                }
+                const uploaded = await storeExerciseVideo(clip.exerciseId, clip.file);
+                if (uploaded.error) uploadError = uploaded.error;
               }
+            } catch {
+              uploadError = "The video could not be uploaded. Stay on this page and try again.";
             } finally {
               setUploading(null);
             }
             setCreating(false);
-            setSaved(true);
+            setError(uploadError);
+            setSaved(!uploadError);
             router.refresh();
           }}
         />
@@ -417,22 +445,27 @@ export function AdminEditor({
             setSaved(false);
             return;
           }
+          let uploadError = "";
           if (draftVideo?.file) {
-            const body = new FormData();
-            body.set("file", draftVideo.file);
-            setUploading("Uploading the video");
-            try {
-              const uploaded = await uploadExerciseVideo(result.exerciseId, body);
-              setError(uploaded.error ?? "");
-            } finally {
-              setUploading(null);
+            const problem = videoFileError(draftVideo.file);
+            if (problem) {
+              uploadError = problem;
+            } else {
+              setUploading("Uploading the video");
+              try {
+                const uploaded = await storeExerciseVideo(result.exerciseId, draftVideo.file);
+                uploadError = uploaded.error ?? "";
+              } catch {
+                uploadError = "The video could not be uploaded. Stay on this page and try again.";
+              } finally {
+                setUploading(null);
+              }
             }
-          } else {
-            setError("");
           }
           clearDraftVideo();
           setPendingExerciseId(result.exerciseId);
-          setSaved(true);
+          setError(uploadError);
+          setSaved(!uploadError);
           router.refresh();
         }}
       >

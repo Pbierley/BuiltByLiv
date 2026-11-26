@@ -128,7 +128,29 @@ export const messageSchema = z.object({
 export const videoIdSchema = id;
 
 export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_VIDEO_MB = 50;
+export const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
+
+export function videoContentType(file: { type: string; name: string }) {
+  if (VIDEO_TYPES.includes(file.type as (typeof VIDEO_TYPES)[number])) {
+    return file.type as (typeof VIDEO_TYPES)[number];
+  }
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".mp4") || name.endsWith(".m4v")) return "video/mp4";
+  if (name.endsWith(".webm")) return "video/webm";
+  if (name.endsWith(".mov") || name.endsWith(".qt")) return "video/quicktime";
+  return null;
+}
+
+export function videoFileError(file: { size: number; type: string; name: string }) {
+  if (file.size <= 0) return "Choose a video file.";
+  if (file.size > MAX_VIDEO_BYTES) {
+    const size = Math.max(1, Math.ceil(file.size / (1024 * 1024)));
+    return `This video is ${size} MB. The limit is ${MAX_VIDEO_MB} MB. Use a shorter clip, then try again.`;
+  }
+  if (!videoContentType(file)) return "Upload an MP4, WebM, or QuickTime video.";
+  return null;
+}
 export const MAX_QR_BYTES = 2 * 1024 * 1024;
 
 const venmoUsernamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/;

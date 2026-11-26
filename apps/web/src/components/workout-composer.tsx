@@ -20,6 +20,7 @@ import {
   type TrackingType,
   type Workout,
 } from "@/lib/content";
+import { videoFileError } from "@/lib/exercise-video";
 import { cn } from "cn";
 
 export type VideoClip = { name: string; url: string; file: File };
@@ -77,6 +78,14 @@ export function WorkoutComposer({
   }
 
   function attachVideo(key: string, file: File | null) {
+    if (file) {
+      const problem = videoFileError(file);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
+    setError("");
     setExercises((current) =>
       current.map((exercise) => {
         if (exercise.key !== key) return exercise;
@@ -448,7 +457,7 @@ export function WorkoutComposer({
         Add exercise
       </Button>
 
-      {error ? <p className="text-sm text-primary">{error}</p> : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <div className="flex flex-wrap gap-3">
         <Button type="submit" className="h-11">

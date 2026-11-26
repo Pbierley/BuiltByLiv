@@ -14,9 +14,7 @@ import {
   sessionSaveSchema,
   signInSchema,
   signUpSchema,
-  VIDEO_TYPES,
   videoIdSchema,
-  MAX_VIDEO_BYTES,
   MAX_QR_BYTES,
   inviteEmailSchema,
   parseVenmoUsername,
@@ -804,19 +802,15 @@ export async function updateExercise(input: unknown): Promise<ActionResult> {
   return { ok: true };
 }
 
-export async function uploadExerciseVideo(exerciseId: string, formData: FormData): Promise<ActionResult> {
+const storedVideoPath = /^[a-z0-9-]{1,80}\/[0-9a-f-]{36}$/;
+
+export async function attachExerciseVideo(exerciseId: string, path: string): Promise<ActionResult> {
   const id = videoIdSchema.safeParse(exerciseId);
-  if (!id.success) return { error: "That exercise was not found." };
+  if (!id.success || !storedVideoPath.test(path) || !path.startsWith(`${id.data}/`)) {
+    return { error: "That exercise was not found." };
+  }
   const viewer = await getViewer();
   if (!viewer || viewer.role !== "admin") return { error: "Only Liv can upload videos." };
-  const file = formData.get("file");
-  if (!(file instanceof File)) return { error: "Choose a video file." };
-  if (file.size <= 0 || file.size > MAX_VIDEO_BYTES) {
-    return { error: "Videos need to be 50 MB or smaller." };
-  }
-  if (!VIDEO_TYPES.includes(file.type as (typeof VIDEO_TYPES)[number])) {
-    return { error: "Upload an MP4, WebM, or QuickTime video." };
-  }
 
   const supabase = await createSupabase();
   const { data: existing } = await supabase
@@ -826,22 +820,17 @@ export async function uploadExerciseVideo(exerciseId: string, formData: FormData
     .maybeSingle();
   if (!existing) return { error: "That exercise was not found." };
 
-  const path = `${id.data}/${crypto.randomUUID()}`;
-  const { error: uploadError } = await supabase.storage
-    .from("exercise-videos")
-    .upload(path, file, { contentType: file.type, upsert: false });
-  if (uploadError) return { error: "The video could not be uploaded." };
-
   const { error: updateError } = await supabase
     .from("exercises")
     .update({ video_path: path })
     .eq("id", id.data);
   if (updateError) return { error: "The video could not be attached." };
 
-  if (existing.video_path) {
+  if (existing.video_path && existing.video_path !== path) {
     await supabase.storage.from("exercise-videos").remove([existing.video_path]);
   }
   revalidatePath("/admin");
+  revalidatePath("/app");
   return { ok: true };
 }
 

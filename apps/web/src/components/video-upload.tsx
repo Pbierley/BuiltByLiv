@@ -1,3 +1,5 @@
+import { MAX_VIDEO_MB } from "@/lib/validation";
+
 export function VideoUpload({
   fileName,
   previewUrl,
@@ -23,6 +25,9 @@ export function VideoUpload({
         </span>
         <span className="text-sm break-all text-muted-foreground">
           {fileName || "No file yet"}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          MP4, WebM, or MOV. Up to {MAX_VIDEO_MB} MB.
         </span>
         <input
           type="file"
