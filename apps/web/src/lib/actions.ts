@@ -17,6 +17,7 @@ import {
   videoIdSchema,
   MAX_QR_BYTES,
   inviteEmailSchema,
+  saleAmountSchema,
   parseVenmoUsername,
   weighInSchema,
   workoutDraftSchema,
@@ -29,9 +30,8 @@ import {
   siteOrigin,
   ConfigError,
 } from "@/lib/supabase/server";
-import { normalizeRepTarget } from "@/lib/content";
+import { accessEndsAt, membership, normalizeRepTarget } from "@/lib/content";
 import { getViewer } from "@/lib/queries";
-import { memberLocked } from "@/lib/phases";
 
 export type ActionResult = { error?: string; ok?: boolean; message?: string };
 
@@ -259,14 +259,10 @@ export async function saveSession(input: unknown): Promise<ActionResult> {
   const supabase = await createSupabase();
   const { data: workout } = await supabase
     .from("workouts")
-    .select("id, title, phases(position)")
+    .select("id, title")
     .eq("id", parsed.data.workoutId)
     .maybeSingle();
   if (!workout) return { error: "That workout is not available." };
-  const phase = Array.isArray(workout.phases) ? workout.phases[0] : workout.phases;
-  if (memberLocked(phase?.position, viewer)) {
-    return { error: "This workout is locked until you reach that phase." };
-  }
 
   const { data: existing } = await supabase
     .from("workout_sessions")
@@ -1075,6 +1071,27 @@ export async function inviteMember(formData: FormData): Promise<ActionResult> {
   };
 }
 
+export async function updateSaleAmount(email: string, amount: number): Promise<ActionResult> {
+  const parsed = saleAmountSchema.safeParse({ email, amount });
+  if (!parsed.success) return { error: "Enter a dollar amount." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can edit sales." };
+
+  const supabase = await createSupabase();
+  const { error } = await supabase
+    .from("invites")
+    .update({ amount_cents: Math.round(parsed.data.amount * 100) })
+    .eq("email", parsed.data.email);
+  if (error) {
+    if (columnMissing(error, "amount_cents")) {
+      return { error: "Run the sales migration, then edit the amount again." };
+    }
+    return { error: "The amount could not be saved." };
+  }
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
 export async function acceptInviteSession(
   accessToken: string,
   refreshToken: string,
@@ -1133,7 +1150,7 @@ async function activateMembership(admin: ServiceClient, userId: string) {
     status: "active" as const,
     provider: null,
     trial_end: null,
-    current_period_end: null,
+    current_period_end: accessEndsAt(),
     updated_at: new Date().toISOString(),
   };
   const { data: existing, error: readError } = await admin
@@ -1156,16 +1173,29 @@ async function recordInvite(
   status: "invited" | "already_had_account",
 ) {
   const supabase = await createSupabase();
-  const { error } = await supabase.from("invites").upsert(
-    {
-      email,
-      invited_at: new Date().toISOString(),
-      invited_by: invitedBy,
-      status,
-    },
-    { onConflict: "email" },
-  );
-  return !error;
+  const existing = await supabase.from("invites").select("email").eq("email", email).maybeSingle();
+  if (existing.error) return false;
+
+  const stamp = {
+    invited_at: new Date().toISOString(),
+    invited_by: invitedBy,
+    status,
+  };
+  if (existing.data) {
+    const { error } = await supabase.from("invites").update(stamp).eq("email", email);
+    return !error;
+  }
+
+  const inserted = await supabase.from("invites").insert({
+    email,
+    ...stamp,
+    amount_cents: membership.price * 100,
+  });
+  if (inserted.error && columnMissing(inserted.error, "amount_cents")) {
+    const retry = await supabase.from("invites").insert({ email, ...stamp });
+    return !retry.error;
+  }
+  return !inserted.error;
 }
 
 function alreadyRegistered(message: string) {

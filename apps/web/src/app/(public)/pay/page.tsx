@@ -36,7 +36,7 @@ async function PayContent() {
       qrUrl={qrUrl}
       eyebrow="Membership"
       title="Pay with Venmo"
-      description={`The membership is $${membership.price} a ${membership.interval}. Pay Liv on Venmo. This site does not collect the payment. Access starts after Liv confirms it.`}
+      description={`The membership is $${membership.price} a ${membership.interval}. Pay Liv on Venmo. This site does not collect the payment. Access starts after Liv confirms it and lasts ${membership.accessMonths} months.`}
     />
   );
 }

@@ -162,6 +162,11 @@ export const inviteEmailSchema = z
   .max(320)
   .transform((value) => value.toLowerCase());
 
+export const saleAmountSchema = z.object({
+  email: inviteEmailSchema,
+  amount: z.number().min(0).max(100_000),
+});
+
 export function parseVenmoUsername(
   value: string,
 ): { username: string | null } | { error: string } {

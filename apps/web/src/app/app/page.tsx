@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { PhaseWorkoutList } from "@/components/phase-workout-list";
-import { memberLocked } from "@/lib/phases";
 import { getViewer, listPhases, listWeighIns, listWorkouts, openWorkoutId } from "@/lib/queries";
 
 export const metadata = { title: "Home" };
@@ -16,11 +15,8 @@ export default async function MemberHomePage() {
     openWorkoutId(viewer),
   ]);
   const latest = weighIns[0];
-  const openWorkouts = workouts.filter(
-    (workout) => !memberLocked(workout.phasePosition, viewer),
-  );
   const continueWorkout =
-    openWorkouts.find((workout) => workout.id === continueId) ?? openWorkouts[0];
+    workouts.find((workout) => workout.id === continueId) ?? workouts[0];
 
   return (
     <div className="grid gap-8">
@@ -87,7 +83,6 @@ export default async function MemberHomePage() {
           workouts={workouts}
           phases={phases}
           currentPhase={viewer.currentPhase}
-          role={viewer.role}
         />
       </section>
     </div>

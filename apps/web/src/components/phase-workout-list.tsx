@@ -1,29 +1,21 @@
 import Link from "next/link";
 import type { Phase, Workout } from "@/lib/content";
-import { memberLocked } from "@/lib/phases";
 
 export function PhaseWorkoutList({
   workouts,
   phases,
   currentPhase,
-  role,
 }: {
   workouts: Workout[];
   phases: Phase[];
   currentPhase: number;
-  role: string;
 }) {
   if (!phases.length) {
     return (
       <ol className="divide-y divide-border border border-border bg-card">
         {workouts.map((workout, index) => (
           <li key={workout.id}>
-            <WorkoutRow
-              workout={workout}
-              index={index}
-              currentPhase={currentPhase}
-              role={role}
-            />
+            <WorkoutRow workout={workout} index={index} />
           </li>
         ))}
       </ol>
@@ -50,12 +42,7 @@ export function PhaseWorkoutList({
               <ol className="divide-y divide-border border border-border bg-card">
                 {days.map((workout, index) => (
                   <li key={workout.id}>
-                    <WorkoutRow
-                      workout={workout}
-                      index={index}
-                      currentPhase={currentPhase}
-                      role={role}
-                    />
+                    <WorkoutRow workout={workout} index={index} />
                   </li>
                 ))}
               </ol>
@@ -73,12 +60,7 @@ export function PhaseWorkoutList({
           <ol className="divide-y divide-border border border-border bg-card">
             {unassigned.map((workout, index) => (
               <li key={workout.id}>
-                <WorkoutRow
-                  workout={workout}
-                  index={index}
-                  currentPhase={currentPhase}
-                  role={role}
-                />
+                <WorkoutRow workout={workout} index={index} />
               </li>
             ))}
           </ol>
@@ -88,30 +70,12 @@ export function PhaseWorkoutList({
   );
 }
 
-function WorkoutRow({
-  workout,
-  index,
-  currentPhase,
-  role,
-}: {
-  workout: Workout;
-  index: number;
-  currentPhase: number;
-  role: string;
-}) {
-  const blocked = memberLocked(workout.phasePosition, { role, currentPhase });
-  const previewLock =
-    role === "admin" &&
-    workout.phasePosition != null &&
-    workout.phasePosition > currentPhase;
-  const meta = blocked
-    ? `Locked until week ${workout.phaseStartsWeek}`
-    : previewLock
-      ? "Locked for members"
-      : `${workout.exercises.length} exercises`;
-
-  const body = (
-    <>
+function WorkoutRow({ workout, index }: { workout: Workout; index: number }) {
+  return (
+    <Link
+      href={`/app/workouts/${workout.id}`}
+      className="grid gap-2 px-4 py-4 hover:bg-secondary/60 lg:grid-cols-[auto_1fr_auto] lg:items-center lg:gap-6"
+    >
       <span className="font-display text-2xl text-primary">
         {String(index + 1).padStart(2, "0")}
       </span>
@@ -119,24 +83,9 @@ function WorkoutRow({
         <span className="block font-medium">{workout.title}</span>
         <span className="text-sm text-muted-foreground">{workout.summary}</span>
       </span>
-      <span className="text-sm text-muted-foreground">{meta}</span>
-    </>
-  );
-
-  if (blocked) {
-    return (
-      <div className="grid gap-2 px-4 py-4 opacity-70 lg:grid-cols-[auto_1fr_auto] lg:items-center lg:gap-6">
-        {body}
-      </div>
-    );
-  }
-
-  return (
-    <Link
-      href={`/app/workouts/${workout.id}`}
-      className="grid gap-2 px-4 py-4 hover:bg-secondary/60 lg:grid-cols-[auto_1fr_auto] lg:items-center lg:gap-6"
-    >
-      {body}
+      <span className="text-sm text-muted-foreground">
+        {workout.exercises.length} exercises
+      </span>
     </Link>
   );
 }

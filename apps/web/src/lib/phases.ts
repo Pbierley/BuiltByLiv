@@ -15,13 +15,3 @@ export function phaseWeekRange(position: number) {
   return { start, end: start + WEEKS_PER_PHASE - 1 };
 }
 
-export function memberLocked(
-  phasePosition: number | null | undefined,
-  viewer: { role: string; currentPhase: number },
-) {
-  return (
-    viewer.role !== "admin" &&
-    phasePosition != null &&
-    phasePosition > viewer.currentPhase
-  );
-}

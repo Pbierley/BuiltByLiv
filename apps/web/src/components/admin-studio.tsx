@@ -4,11 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { cn } from "cn";
 import { AdminEditor } from "@/components/admin-editor";
+import { AdminFinances } from "@/components/admin-finances";
 import { AdminInvites } from "@/components/admin-invites";
 import { ClientMessages, type Thread } from "@/components/client-messages";
+import type { InviteRecord } from "@/lib/queries";
 import type { Phase, Workout } from "@/lib/content";
 
-type Section = "workouts" | "clients" | "invites";
+type Section = "workouts" | "clients" | "invites" | "finances";
 
 export function AdminStudio({
   programs,
@@ -26,11 +28,7 @@ export function AdminStudio({
   phases: Phase[];
   username: string | null;
   qrUrl: string | null;
-  invites: {
-    email: string;
-    invitedAt: string;
-    status: "invited" | "already_had_account";
-  }[];
+  invites: InviteRecord[];
   sex: "female" | "male" | null;
 }) {
   const [section, setSection] = useState<Section>("workouts");
@@ -67,6 +65,12 @@ export function AdminStudio({
             >
               Invites
             </Tab>
+            <Tab
+              pressed={section === "finances"}
+              onClick={() => setSection("finances")}
+            >
+              Finances
+            </Tab>
           </div>
           <Link
             href="/"
@@ -90,6 +94,9 @@ export function AdminStudio({
         </div>
         <div className={section === "invites" ? undefined : "hidden"}>
           <AdminInvites username={username} qrUrl={qrUrl} invites={invites} />
+        </div>
+        <div className={section === "finances" ? undefined : "hidden"}>
+          <AdminFinances sales={invites} />
         </div>
       </div>
     </div>

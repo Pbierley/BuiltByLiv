@@ -3,7 +3,7 @@ import "server-only";
 import { formatCalendarDate } from "@/lib/dates";
 import { fromKilograms } from "@/lib/units";
 import { ConfigError, createSupabase } from "@/lib/supabase/server";
-import type { Exercise, LoggedSet, Phase, Program, TrackingType, Workout, CircuitMovement } from "@/lib/content";
+import { membership, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
 import { programProgress } from "@/lib/phases";
 
 export type Viewer = {
@@ -126,7 +126,9 @@ export async function getViewer(): Promise<Viewer | null> {
     : status === "trialing"
       ? `Trial · ${trialDaysLeft} days left`
       : status === "active"
-        ? "Member"
+        ? endsAt
+          ? `Member · through ${formatCalendarDate(endsAt)}`
+          : "Member"
         : status === "grace"
           ? "Payment due"
           : "Membership ended";
@@ -471,26 +473,58 @@ export async function getPaymentSettings(): Promise<PaymentSettings> {
 
 export type InviteRecord = {
   email: string;
+  name: string;
   invitedAt: string;
   status: "invited" | "already_had_account";
+  amount: number;
 };
 
 export async function listInvites(): Promise<InviteRecord[]> {
   const supabase = await createSupabase();
-  const { data, error } = await supabase
+  const withAmount = await supabase
     .from("invites")
-    .select("email, invited_at, status")
+    .select("email, invited_at, status, amount_cents")
     .order("invited_at", { ascending: false })
-    .limit(50);
-  if (error) {
-    if (relationMissing(error)) return [];
-    throw error;
+    .limit(500);
+  let rows: { email: string; invited_at: string; status: string; amount_cents: number | null }[] | null =
+    withAmount.data;
+  if (withAmount.error) {
+    if (relationMissing(withAmount.error)) return [];
+    if (!schemaMentions(withAmount.error, "amount_cents")) throw withAmount.error;
+    const fallback = await supabase
+      .from("invites")
+      .select("email, invited_at, status")
+      .order("invited_at", { ascending: false })
+      .limit(500);
+    if (fallback.error) {
+      if (relationMissing(fallback.error)) return [];
+      throw fallback.error;
+    }
+    rows = (fallback.data ?? []).map((invite) => ({
+      ...invite,
+      amount_cents: membership.price * 100,
+    }));
   }
-  return (data ?? []).map((invite) => ({
-    email: invite.email,
-    invitedAt: formatCalendarDate(invite.invited_at),
-    status: invite.status === "already_had_account" ? "already_had_account" : "invited",
-  }));
+
+  const emails = (rows ?? []).map((invite) => invite.email);
+  const profiles = emails.length
+    ? await supabase.from("profiles").select("email, display_name").in("email", emails)
+    : { data: [] };
+  const names = new Map(
+    (profiles.data ?? []).map((profile) => [profile.email.toLowerCase(), profile.display_name]),
+  );
+
+  return (rows ?? []).map((invite) => {
+    const storedName = names.get(invite.email.toLowerCase())?.trim();
+    const cents = invite.amount_cents ?? membership.price * 100;
+    return {
+      email: invite.email,
+      name: storedName || invite.email.split("@")[0] || invite.email,
+      invitedAt: formatCalendarDate(invite.invited_at),
+      status: invite.status === "already_had_account" ? "already_had_account" : "invited",
+      amount: cents / 100,
+    };
+  });
 }
 
 export async function openWorkoutId(viewer: Viewer) {

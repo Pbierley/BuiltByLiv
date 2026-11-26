@@ -11,7 +11,14 @@ export const membership = {
   price: 99,
   interval: "month" as const,
   trialDays: 7,
+  accessMonths: 6,
 };
+
+export function accessEndsAt(from = new Date()) {
+  const end = new Date(from.getTime());
+  end.setUTCMonth(end.getUTCMonth() + membership.accessMonths);
+  return end.toISOString();
+}
 
 export const venmo = {
   username: "Alivia-Bierley",

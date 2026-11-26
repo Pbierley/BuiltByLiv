@@ -131,7 +131,8 @@ export function AccountPanel({
         <p className="text-sm leading-6">
           Pay the ${membership.price} monthly membership on Venmo. In the
           payment note, write {venmoNote(viewer.email)}. Access starts after
-          Liv sends an invite. This site does not collect that payment.
+          Liv sends an invite and lasts {membership.accessMonths} months. This
+          site does not collect that payment.
         </p>
         <Link href="/pay" className="text-sm underline-offset-4 hover:underline">
           Pay with Venmo

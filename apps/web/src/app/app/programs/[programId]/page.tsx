@@ -65,7 +65,6 @@ async function ProgramDetail({
         workouts={days}
         phases={phases}
         currentPhase={viewer.currentPhase}
-        role={viewer.role}
       />
     </div>
   );
