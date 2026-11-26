@@ -120,7 +120,7 @@ export function AccountPanel({
       <section className="grid gap-3 border border-border bg-card p-5">
         <h2 className="font-display text-2xl tracking-tight">Billing</h2>
         <p className="text-sm leading-6">
-          {viewer.statusLabel}. The membership is $29 a month after the trial.
+          {viewer.statusLabel}. The membership is ${membership.price} a month after the trial.
           Card numbers are never stored on this site. Cancel before the trial
           ends and you will not be charged.
         </p>

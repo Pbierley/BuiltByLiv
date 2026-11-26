@@ -8,7 +8,7 @@ export const member = {
 
 export const membership = {
   name: "Built by Liv membership",
-  price: 29,
+  price: 99,
   interval: "month" as const,
   trialDays: 7,
 };
