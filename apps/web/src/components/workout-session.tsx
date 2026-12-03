@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   formatDuration,
+  formatMeters,
   getProgram,
   prescriptionLabel,
   restLabel,
@@ -79,6 +80,7 @@ export function WorkoutSession({
           reps: set.reps,
           weight: set.weight,
           durationSeconds: set.durationSeconds,
+          distanceMeters: set.distanceMeters,
           skipped: set.skipped,
         })),
       ),
@@ -285,7 +287,9 @@ export function WorkoutSession({
                                 · {trackingLabel(movement.trackingType)} ·{" "}
                                 {movement.trackingType === "duration"
                                   ? formatDuration(movement.targetDurationSeconds ?? 0)
-                                  : movement.targetRepsLabel || movement.targetReps}
+                                  : movement.trackingType === "distance"
+                                    ? formatMeters(movement.targetDistanceMeters ?? 0)
+                                    : movement.targetRepsLabel || movement.targetReps}
                               </span>
                             </p>
                             <MovementLog
@@ -389,6 +393,18 @@ function MovementLog({
             }
           />
         </label>
+      </div>
+    );
+  }
+  if (trackingType === "distance") {
+    return (
+      <div className="grid grid-cols-2 gap-3">
+        <SetField
+          label="Meters"
+          value={set.distanceMeters}
+          onChange={(distanceMeters) => onChange({ distanceMeters })}
+          className="col-span-2"
+        />
       </div>
     );
   }

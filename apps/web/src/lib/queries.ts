@@ -1,9 +1,9 @@
 import "server-only";
 
 import { formatCalendarDate } from "@/lib/dates";
+import { formatMeters, membership, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
 import { fromKilograms } from "@/lib/units";
 import { ConfigError, createSupabase } from "@/lib/supabase/server";
-import { membership, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
 import { programProgress } from "@/lib/phases";
 
 export type Viewer = {
@@ -38,6 +38,7 @@ type CircuitRow = {
   target_reps: number | null;
   target_reps_label: string | null;
   target_duration_seconds: number | null;
+  target_distance_meters?: number | null;
 };
 
 type LinkRow = {
@@ -49,6 +50,7 @@ type LinkRow = {
   target_reps: number | null;
   target_reps_label: string | null;
   target_duration_seconds: number | null;
+  target_distance_meters?: number | null;
   rest_seconds: number;
   exercises: ExerciseRow | ExerciseRow[];
   circuit_movements?: CircuitRow[] | null;
@@ -191,6 +193,7 @@ export async function getWorkoutForViewer(workoutId: string, viewer: Viewer) {
       reps: number | null;
       weight_kg: number | null;
       duration_seconds: number | null;
+      distance_meters?: number | null;
       skipped: boolean;
     }[];
   } | null;
@@ -205,6 +208,8 @@ export async function getWorkoutForViewer(workoutId: string, viewer: Viewer) {
       weight:
         set.weight_kg == null ? undefined : fromKilograms(Number(set.weight_kg), viewer.unit),
       durationSeconds: set.duration_seconds ?? undefined,
+      distanceMeters:
+        set.distance_meters == null ? undefined : Number(set.distance_meters),
       skipped: set.skipped || undefined,
     });
     logged.set(set.workout_exercise_id, rows);
@@ -242,11 +247,13 @@ export type ExerciseProgress = {
   reps: ProgressPoint[];
   volume: ProgressPoint[];
   duration: ProgressPoint[];
+  distance: ProgressPoint[];
 };
 
 export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProgress[]> {
   const supabase = await createSupabase();
   const progressColumns = [
+    "id, started_at, completed_at, session_sets(set_index, movement_position, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(exercises(name), circuit_movements(position, name)))",
     "id, started_at, completed_at, session_sets(set_index, movement_position, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name), circuit_movements(position, name)))",
     "id, started_at, completed_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
   ];
@@ -259,6 +266,7 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
       reps: number | null;
       weight_kg: number | null;
       duration_seconds: number | null;
+      distance_meters?: number | string | null;
       workout_exercises?: {
         exercises?: { name: string } | { name: string }[] | null;
         circuit_movements?: { position: number; name: string }[] | null;
@@ -275,7 +283,7 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
       break;
     } catch (error) {
       const detail = error as { message?: string; details?: string | null };
-      if (!schemaMentions(detail, "movement_position") && !schemaMentions(detail, "circuit_movements")) {
+      if (!schemaMentions(detail, "movement_position") && !schemaMentions(detail, "circuit_movements") && !schemaMentions(detail, "distance_meters")) {
         throw error;
       }
     }
@@ -294,9 +302,11 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
         reps: number;
         volume: number;
         duration: number;
+        distance: number;
         sawReps: boolean;
         sawVolume: boolean;
         sawDuration: boolean;
+        sawDistance: boolean;
       }
     >();
     for (const set of session.session_sets ?? []) {
@@ -312,9 +322,11 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
         reps: 0,
         volume: 0,
         duration: 0,
+        distance: 0,
         sawReps: false,
         sawVolume: false,
         sawDuration: false,
+        sawDistance: false,
       };
       if (set.weight_kg != null) {
         const weight = fromKilograms(Number(set.weight_kg), viewer.unit);
@@ -333,6 +345,10 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
         bucket.duration += set.duration_seconds;
         bucket.sawDuration = true;
       }
+      if (set.distance_meters != null) {
+        bucket.distance += Number(set.distance_meters);
+        bucket.sawDistance = true;
+      }
       logged.set(id, bucket);
     }
 
@@ -344,6 +360,7 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
         reps: [] as ProgressPoint[],
         volume: [] as ProgressPoint[],
         duration: [] as ProgressPoint[],
+        distance: [] as ProgressPoint[],
         latest: at,
       };
       const point = { at, label: formatCalendarDate(at) };
@@ -351,6 +368,7 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
       if (bucket.sawReps) series.reps.push({ ...point, value: bucket.reps });
       if (bucket.sawVolume) series.volume.push({ ...point, value: Math.round(bucket.volume) });
       if (bucket.sawDuration) series.duration.push({ ...point, value: bucket.duration });
+      if (bucket.sawDistance) series.distance.push({ ...point, value: bucket.distance });
       series.name = bucket.name;
       series.latest = at;
       groups.set(id, series);
@@ -360,7 +378,7 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
   return [...groups.values()]
     .filter(
       (series) =>
-        series.weight.length || series.reps.length || series.volume.length || series.duration.length,
+        series.weight.length || series.reps.length || series.volume.length || series.duration.length || series.distance.length,
     )
     .sort((a, b) => (a.latest < b.latest ? 1 : -1))
     .map(({ latest: _latest, ...series }) => series);
@@ -368,17 +386,27 @@ export async function listExerciseProgress(viewer: Viewer): Promise<ExerciseProg
 
 export async function listHistory(viewer: Viewer) {
   const supabase = await createSupabase();
-  const { data, error } = await supabase
+  const withDistance = await supabase
     .from("workout_sessions")
     .select(
-      "id, workout_id, title_snapshot, completed_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
+      "id, workout_id, title_snapshot, completed_at, session_sets(set_index, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(exercises(name)))",
     )
     .eq("user_id", viewer.id)
     .not("completed_at", "is", null)
     .order("completed_at", { ascending: false });
-  if (error) throw error;
+  const history = withDistance.error && schemaMentions(withDistance.error, "distance_meters")
+    ? await supabase
+        .from("workout_sessions")
+        .select(
+          "id, workout_id, title_snapshot, completed_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
+        )
+        .eq("user_id", viewer.id)
+        .not("completed_at", "is", null)
+        .order("completed_at", { ascending: false })
+    : withDistance;
+  if (history.error) throw history.error;
 
-  return (data ?? []).map((session) => ({
+  return (history.data ?? []).map((session) => ({
     id: session.id,
     workoutId: session.workout_id,
     title: session.title_snapshot,
@@ -542,14 +570,26 @@ export async function openWorkoutId(viewer: Viewer) {
 
 export { ConfigError };
 
-const circuitSelect =
+const circuitSelectBase =
   "circuit_movements(position, name, tracking_type, target_reps, target_reps_label, target_duration_seconds)";
 
-const workoutExerciseColumns =
+const workoutExerciseColumnsBase =
   "id, position, cue, tracking_type, sets, target_reps, target_reps_label, target_duration_seconds, rest_seconds, exercises(id, name, coaching, video_path, published)";
 
-function workoutColumns(phases: boolean, circuits: boolean, warmup: boolean) {
-  const exercises = `workout_exercises(${workoutExerciseColumns}${circuits ? `, ${circuitSelect}` : ""})`;
+function workoutColumns(phases: boolean, circuits: boolean, warmup: boolean, distance: boolean) {
+  const circuitSelect = distance
+    ? circuitSelectBase.replace(
+        "target_duration_seconds)",
+        "target_duration_seconds, target_distance_meters)",
+      )
+    : circuitSelectBase;
+  const exerciseColumns = distance
+    ? workoutExerciseColumnsBase.replace(
+        "target_duration_seconds, rest_seconds",
+        "target_duration_seconds, target_distance_meters, rest_seconds",
+      )
+    : workoutExerciseColumnsBase;
+  const exercises = `workout_exercises(${exerciseColumns}${circuits ? `, ${circuitSelect}` : ""})`;
   const phaseColumns = phases
     ? ", phase_id, phases(id, title, position, starts_week, ends_week)"
     : "";
@@ -564,19 +604,25 @@ async function selectWorkouts(
   let phases = true;
   let circuits = true;
   let warmup = true;
+  let distance = true;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    let query = supabase.from("workouts").select(workoutColumns(phases, circuits, warmup));
+    let query = supabase.from("workouts").select(workoutColumns(phases, circuits, warmup, distance));
     if (filter.programId) query = query.eq("program_id", filter.programId);
     if (filter.workoutId) query = query.eq("id", filter.workoutId);
     const result = filter.workoutId
       ? await query.maybeSingle()
       : await query.order("position");
     if (!result.error) return result;
+    const missingDistance = schemaMentions(result.error, "target_distance_meters");
     const missingWarmup = schemaMentions(result.error, "warmup");
     const missingCircuit = schemaMentions(result.error, "circuit_movements");
     const missingPhase =
       schemaMentions(result.error, "phase") ||
-      (phaseSchemaMissing(result.error) && !missingWarmup && !missingCircuit);
+      (phaseSchemaMissing(result.error) && !missingWarmup && !missingCircuit && !missingDistance);
+    if (distance && missingDistance) {
+      distance = false;
+      continue;
+    }
     if (warmup && missingWarmup) {
       warmup = false;
       continue;
@@ -600,6 +646,7 @@ async function loadOpenSession(
   workoutId: string,
 ) {
   const columns = [
+    "id, session_sets(workout_exercise_id, set_index, movement_position, reps, weight_kg, duration_seconds, distance_meters, skipped)",
     "id, session_sets(workout_exercise_id, set_index, movement_position, reps, weight_kg, duration_seconds, skipped)",
     "id, session_sets(workout_exercise_id, set_index, reps, weight_kg, duration_seconds, skipped)",
   ];
@@ -614,7 +661,12 @@ async function loadOpenSession(
       .limit(1)
       .maybeSingle();
     if (!result.error) return result.data;
-    if (!schemaMentions(result.error, "movement_position")) throw result.error;
+    if (
+      !schemaMentions(result.error, "movement_position") &&
+      !schemaMentions(result.error, "distance_meters")
+    ) {
+      throw result.error;
+    }
   }
   return null;
 }
@@ -675,6 +727,8 @@ function toWorkout(row: WorkoutRow, logged: [string, LoggedSet[]][]): Workout {
         targetReps: link.target_reps ?? undefined,
         targetRepsLabel: link.target_reps_label?.trim() || undefined,
         targetDurationSeconds: link.target_duration_seconds ?? undefined,
+        targetDistanceMeters:
+          link.target_distance_meters == null ? undefined : Number(link.target_distance_meters),
         restSeconds: link.rest_seconds,
         logged: logged.filter((set) => set),
         allLogs: sets,
@@ -719,6 +773,8 @@ function circuitMovements(rows: CircuitRow[] | null | undefined): CircuitMovemen
       targetReps: movement.target_reps ?? undefined,
       targetRepsLabel: movement.target_reps_label?.trim() || undefined,
       targetDurationSeconds: movement.target_duration_seconds ?? undefined,
+      targetDistanceMeters:
+        movement.target_distance_meters == null ? undefined : Number(movement.target_distance_meters),
     }));
 }
 
@@ -768,6 +824,7 @@ function describeSets(
     reps: number | null;
     weight_kg: number | null;
     duration_seconds: number | null;
+    distance_meters?: number | string | null;
     skipped: boolean;
     workout_exercises: { exercises: { name: string } | { name: string }[] } | { exercises: { name: string } | { name: string }[] }[] | null;
   }[],
@@ -780,8 +837,10 @@ function describeSets(
     const name = exercise?.name ?? "Exercise";
     const detail = set.skipped
       ? "skipped"
-      : set.duration_seconds != null
-        ? `${set.duration_seconds}s`
+      : set.distance_meters != null
+        ? formatMeters(Number(set.distance_meters))
+        : set.duration_seconds != null
+          ? `${set.duration_seconds}s`
         : set.weight_kg != null
           ? `${fromKilograms(Number(set.weight_kg), unit)} ${unit} × ${set.reps ?? 0}`
           : `${set.reps ?? 0}`;

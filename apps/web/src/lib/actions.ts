@@ -18,6 +18,7 @@ import {
   MAX_QR_BYTES,
   inviteEmailSchema,
   saleAmountSchema,
+  workoutOrderSchema,
   parseVenmoUsername,
   weighInSchema,
   workoutDraftSchema,
@@ -295,22 +296,26 @@ export async function saveSession(input: unknown): Promise<ActionResult> {
         set.skipped ||
         set.reps != null ||
         set.weight != null ||
-        set.durationSeconds != null,
+        set.durationSeconds != null ||
+        set.distanceMeters != null,
     )
     .map((set) => ({
       session_id: sessionId,
       workout_exercise_id: set.exerciseId,
       set_index: set.index,
       tracking_type:
-        set.durationSeconds != null
-          ? "duration"
-          : set.weight != null
-            ? "weight_reps"
-            : "reps",
+        set.distanceMeters != null
+          ? "distance"
+          : set.durationSeconds != null
+            ? "duration"
+            : set.weight != null
+              ? "weight_reps"
+              : "reps",
       movement_position: set.movement ?? 1,
       reps: set.reps ?? null,
       weight_kg: set.weight == null ? null : toKilograms(set.weight, viewer.unit),
       duration_seconds: set.durationSeconds ?? null,
+      distance_meters: set.distanceMeters ?? null,
       skipped: Boolean(set.skipped),
     }));
 
@@ -327,9 +332,29 @@ export async function saveSession(input: unknown): Promise<ActionResult> {
       }
       const plain = rows.map(({ movement_position: _movement, ...row }) => row);
       const retry = await supabase.from("session_sets").insert(plain);
+      if (retry.error && columnMissing(retry.error, "distance_meters")) {
+        if (plain.some((row) => row.distance_meters != null)) {
+          return { error: distanceMigrationMessage };
+        }
+        const withoutDistance = plain.map(({ distance_meters: _distance, ...row }) => row);
+        const again = await supabase.from("session_sets").insert(withoutDistance);
+        if (again.error) return { error: "The set log could not be saved." };
+      } else if (retry.error?.code === "23514") {
+        return { error: distanceMigrationMessage };
+      } else if (retry.error) {
+        return { error: "The set log could not be saved." };
+      }
+    } else if (error && columnMissing(error, "distance_meters")) {
+      if (rows.some((row) => row.distance_meters != null)) {
+        return { error: distanceMigrationMessage };
+      }
+      const plain = rows.map(({ distance_meters: _distance, ...row }) => row);
+      const retry = await supabase.from("session_sets").insert(plain);
       if (retry.error) return { error: "The set log could not be saved." };
     } else if (error?.code === "23505") {
       return { error: circuitMigrationMessage };
+    } else if (error?.code === "23514") {
+      return { error: distanceMigrationMessage };
     } else if (error) {
       return { error: "The set log could not be saved." };
     }
@@ -376,12 +401,16 @@ export async function sendMessage(memberId: string, body: string): Promise<Actio
 const circuitMigrationMessage =
   "Run supabase/migrations/20261121153000_circuits.sql in the Supabase SQL editor, then save again.";
 
+const distanceMigrationMessage =
+  "Run supabase/migrations/20261202200000_distance.sql in the Supabase SQL editor, then save again.";
+
 type MovementInput = {
   name: string;
-  trackingType: "weight_reps" | "reps" | "duration";
+  trackingType: "weight_reps" | "reps" | "duration" | "distance";
   targetReps?: number;
   targetRepsLabel?: string;
   targetDurationSeconds?: number;
+  targetDistanceMeters?: number;
 };
 
 function prepareExercise<T extends { movements?: MovementInput[] }>(exercise: T) {
@@ -394,10 +423,18 @@ function prepareExercise<T extends { movements?: MovementInput[] }>(exercise: T)
     .filter((movement) => movement.name);
   if (movements.length === 1) return { error: "A circuit needs 2 or 3 movements." };
   if (movements.length > 3) return { error: "A circuit can include up to 3 movements." };
-  if (!movements.length) return { exercise, movements: [] as MovementInput[] };
+  if (!movements.length) {
+    const plain = exercise as T & { trackingType?: string; targetDistanceMeters?: number };
+    if (plain.trackingType === "distance" && !plain.targetDistanceMeters) {
+      return { error: "Add a distance in meters." };
+    }
+    return { exercise, movements: [] as MovementInput[] };
+  }
   for (const movement of movements) {
     if (movement.trackingType === "duration") {
       if (!movement.targetDurationSeconds) return { error: `Add a time for ${movement.name}.` };
+    } else if (movement.trackingType === "distance") {
+      if (!movement.targetDistanceMeters) return { error: `Add a distance for ${movement.name}.` };
     } else if (!movement.targetReps && !movement.targetRepsLabel) {
       return { error: `Add a rep target for ${movement.name}.` };
     }
@@ -410,6 +447,7 @@ function prepareExercise<T extends { movements?: MovementInput[] }>(exercise: T)
       targetReps: first.targetReps,
       targetRepsLabel: first.targetRepsLabel,
       targetDurationSeconds: first.targetDurationSeconds,
+      targetDistanceMeters: first.targetDistanceMeters,
     },
     movements,
   };
@@ -441,32 +479,47 @@ async function saveCircuitMovements(
     return "The circuit could not be saved.";
   }
   if (!movements.length) return null;
-  const { error } = await supabase.from("circuit_movements").insert(
-    movements.map((movement, index) => ({
-      id: newId(movement.name, "move"),
-      workout_exercise_id: exerciseId,
-      position: index + 1,
-      name: movement.name,
-      tracking_type: movement.trackingType,
-      target_reps: movement.trackingType === "duration" ? null : (movement.targetReps ?? null),
-      target_reps_label:
-        movement.trackingType === "duration" ? null : (movement.targetRepsLabel ?? null),
-      target_duration_seconds:
-        movement.trackingType === "duration" ? (movement.targetDurationSeconds ?? 45) : null,
-    })),
-  );
+  const rows = movements.map((movement, index) => ({
+    id: newId(movement.name, "move"),
+    workout_exercise_id: exerciseId,
+    position: index + 1,
+    name: movement.name,
+    tracking_type: movement.trackingType,
+    target_reps: movement.trackingType === "duration" || movement.trackingType === "distance"
+      ? null
+      : (movement.targetReps ?? null),
+    target_reps_label:
+      movement.trackingType === "duration" || movement.trackingType === "distance"
+        ? null
+        : (movement.targetRepsLabel ?? null),
+    target_duration_seconds:
+      movement.trackingType === "duration" ? (movement.targetDurationSeconds ?? 45) : null,
+    target_distance_meters:
+      movement.trackingType === "distance" ? (movement.targetDistanceMeters ?? null) : null,
+  }));
+  const { error } = await supabase.from("circuit_movements").insert(rows);
+  if (error && columnMissing(error, "target_distance_meters")) {
+    if (rows.some((row) => row.tracking_type === "distance")) return distanceMigrationMessage;
+    const plain = rows.map(({ target_distance_meters: _distance, ...row }) => row);
+    const retry = await supabase.from("circuit_movements").insert(plain);
+    if (retry.error) return "The circuit could not be saved.";
+    return null;
+  }
+  if (error?.code === "23514" && rows.some((row) => row.tracking_type === "distance")) {
+    return distanceMigrationMessage;
+  }
   if (error) return "The circuit could not be saved.";
   return null;
 }
 
 function storedReps(exercise: {
-  trackingType: "weight_reps" | "reps" | "duration";
+  trackingType: "weight_reps" | "reps" | "duration" | "distance";
   targetReps?: number;
   targetRepsLabel?: string;
 }):
   | { error: string }
   | { target_reps: number | null; target_reps_label: string | null } {
-  if (exercise.trackingType === "duration") {
+  if (exercise.trackingType === "duration" || exercise.trackingType === "distance") {
     return { target_reps: null, target_reps_label: null };
   }
   const normalized = normalizeRepTarget(
@@ -510,6 +563,15 @@ export async function createWorkout(input: unknown): Promise<ActionResult & { wo
     exerciseReps.push(reps);
   }
 
+  const { data: lastWorkout } = await supabase
+    .from("workouts")
+    .select("position")
+    .eq("program_id", parsed.data.programId)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const position = (lastWorkout?.position ?? -1) + 1;
+
   const { error: workoutError } = await supabase.from("workouts").insert({
     id: workoutId,
     program_id: parsed.data.programId,
@@ -517,7 +579,7 @@ export async function createWorkout(input: unknown): Promise<ActionResult & { wo
     summary: parsed.data.summary || "Added by Liv.",
     warmup: parsed.data.warmup?.trim() || null,
     published: true,
-    position: 100,
+    position,
     phase_id: parsed.data.phaseId ?? null,
   });
   if (workoutError && columnMissing(workoutError, "warmup") && parsed.data.warmup?.trim()) {
@@ -530,7 +592,7 @@ export async function createWorkout(input: unknown): Promise<ActionResult & { wo
       title: parsed.data.title,
       summary: parsed.data.summary || "Added by Liv.",
       published: true,
-      position: 100,
+      position,
       phase_id: parsed.data.phaseId ?? null,
     });
     if (retry.error) return { error: "The workout could not be created." };
@@ -552,7 +614,7 @@ export async function createWorkout(input: unknown): Promise<ActionResult & { wo
     if (exerciseError) return { error: "An exercise could not be created." };
     const reps = exerciseReps[index];
     if (!reps) return { error: "Check the rep target." };
-    const { error: linkError } = await supabase.from("workout_exercises").insert({
+    const fields = {
       id: exerciseId,
       workout_id: workoutId,
       exercise_id: exerciseId,
@@ -564,8 +626,20 @@ export async function createWorkout(input: unknown): Promise<ActionResult & { wo
       target_reps_label: reps.target_reps_label,
       target_duration_seconds:
         exercise.trackingType === "duration" ? exercise.targetDurationSeconds ?? 45 : null,
+      target_distance_meters:
+        exercise.trackingType === "distance" ? exercise.targetDistanceMeters ?? null : null,
       rest_seconds: exercise.restSeconds,
-    });
+    };
+    let { error: linkError } = await supabase.from("workout_exercises").insert(fields);
+    if (linkError && columnMissing(linkError, "target_distance_meters")) {
+      if (exercise.trackingType === "distance") return { error: distanceMigrationMessage };
+      const { target_distance_meters: _distance, ...plain } = fields;
+      const retry = await supabase.from("workout_exercises").insert(plain);
+      linkError = retry.error;
+    }
+    if (linkError?.code === "23514" && exercise.trackingType === "distance") {
+      return { error: distanceMigrationMessage };
+    }
     if (linkError) return { error: "An exercise could not be added to the workout." };
     const circuitError = await saveCircuitMovements(supabase, exerciseId, prepared.movements);
     if (circuitError) {
@@ -630,6 +704,45 @@ export async function renameWorkout(workoutId: string, title: string): Promise<A
   revalidatePath("/app");
   revalidatePath("/app/programs");
   revalidatePath(`/app/workouts/${parsed.data.workoutId}`);
+  return { ok: true };
+}
+
+export async function reorderWorkouts(
+  programId: string,
+  workoutIds: string[],
+): Promise<ActionResult> {
+  const parsed = workoutOrderSchema.safeParse({ programId, workoutIds });
+  if (!parsed.success) return { error: "That order could not be saved." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can reorder workouts." };
+
+  const unique = new Set(parsed.data.workoutIds);
+  if (unique.size !== parsed.data.workoutIds.length) {
+    return { error: "That order could not be saved." };
+  }
+
+  const supabase = await createSupabase();
+  const { data: rows, error: readError } = await supabase
+    .from("workouts")
+    .select("id")
+    .eq("program_id", parsed.data.programId);
+  if (readError || !rows) return { error: "The order could not be saved." };
+  const existing = new Set(rows.map((row) => row.id));
+  if (
+    existing.size !== parsed.data.workoutIds.length ||
+    parsed.data.workoutIds.some((id) => !existing.has(id))
+  ) {
+    return { error: "The order could not be saved." };
+  }
+
+  for (const [index, id] of parsed.data.workoutIds.entries()) {
+    const { error } = await supabase.from("workouts").update({ position: index }).eq("id", id);
+    if (error) return { error: "The order could not be saved." };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/app");
+  revalidatePath("/app/programs");
   return { ok: true };
 }
 
@@ -710,7 +823,7 @@ export async function addExercise(
   });
   if (exerciseError) return { error: "The exercise could not be created." };
 
-  const { error: linkError } = await supabase.from("workout_exercises").insert({
+  const fields = {
     id: exerciseId,
     workout_id: workout.id,
     exercise_id: exerciseId,
@@ -724,8 +837,26 @@ export async function addExercise(
       prepared.exercise.trackingType === "duration"
         ? prepared.exercise.targetDurationSeconds ?? 45
         : null,
+    target_distance_meters:
+      prepared.exercise.trackingType === "distance"
+        ? prepared.exercise.targetDistanceMeters ?? null
+        : null,
     rest_seconds: prepared.exercise.restSeconds,
-  });
+  };
+  let { error: linkError } = await supabase.from("workout_exercises").insert(fields);
+  if (linkError && columnMissing(linkError, "target_distance_meters")) {
+    if (prepared.exercise.trackingType === "distance") {
+      await supabase.from("exercises").delete().eq("id", exerciseId);
+      return { error: distanceMigrationMessage };
+    }
+    const { target_distance_meters: _distance, ...plain } = fields;
+    const retry = await supabase.from("workout_exercises").insert(plain);
+    linkError = retry.error;
+  }
+  if (linkError?.code === "23514" && prepared.exercise.trackingType === "distance") {
+    await supabase.from("exercises").delete().eq("id", exerciseId);
+    return { error: distanceMigrationMessage };
+  }
   if (linkError) {
     await supabase.from("exercises").delete().eq("id", exerciseId);
     return { error: "The exercise could not be added to the workout." };
@@ -770,21 +901,38 @@ export async function updateExercise(input: unknown): Promise<ActionResult> {
     .select("workout_id")
     .eq("id", prepared.exercise.exerciseId)
     .maybeSingle();
-  const { error: linkError } = await supabase
+  const fields = {
+    cue: prepared.exercise.cue || null,
+    tracking_type: prepared.exercise.trackingType,
+    sets: prepared.exercise.sets,
+    target_reps: reps.target_reps,
+    target_reps_label: reps.target_reps_label,
+    target_duration_seconds:
+      prepared.exercise.trackingType === "duration"
+        ? prepared.exercise.targetDurationSeconds ?? 45
+        : null,
+    target_distance_meters:
+      prepared.exercise.trackingType === "distance"
+        ? prepared.exercise.targetDistanceMeters ?? null
+        : null,
+    rest_seconds: prepared.exercise.restSeconds,
+  };
+  let { error: linkError } = await supabase
     .from("workout_exercises")
-    .update({
-      cue: prepared.exercise.cue || null,
-      tracking_type: prepared.exercise.trackingType,
-      sets: prepared.exercise.sets,
-      target_reps: reps.target_reps,
-      target_reps_label: reps.target_reps_label,
-      target_duration_seconds:
-        prepared.exercise.trackingType === "duration"
-          ? prepared.exercise.targetDurationSeconds ?? 45
-          : null,
-      rest_seconds: prepared.exercise.restSeconds,
-    })
+    .update(fields)
     .eq("id", prepared.exercise.exerciseId);
+  if (linkError && columnMissing(linkError, "target_distance_meters")) {
+    if (prepared.exercise.trackingType === "distance") return { error: distanceMigrationMessage };
+    const { target_distance_meters: _distance, ...plain } = fields;
+    const retry = await supabase
+      .from("workout_exercises")
+      .update(plain)
+      .eq("id", prepared.exercise.exerciseId);
+    linkError = retry.error;
+  }
+  if (linkError?.code === "23514" && prepared.exercise.trackingType === "distance") {
+    return { error: distanceMigrationMessage };
+  }
   if (linkError) return { error: "The prescription could not be saved." };
   const circuitError = await saveCircuitMovements(
     supabase,

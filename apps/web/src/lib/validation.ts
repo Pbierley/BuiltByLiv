@@ -2,7 +2,7 @@ import { z } from "zod";
 import { REP_LABEL_MAX } from "@/lib/content";
 
 const id = z.string().regex(/^[a-z0-9-]{1,80}$/);
-const trackingType = z.enum(["weight_reps", "reps", "duration"]);
+const trackingType = z.enum(["weight_reps", "reps", "duration", "distance"]);
 
 export const passwordRules = {
   min: 12,
@@ -53,6 +53,7 @@ export const circuitMovementSchema = z.object({
   targetReps: z.number().int().min(1).max(500).optional(),
   targetRepsLabel: z.string().trim().max(REP_LABEL_MAX).optional(),
   targetDurationSeconds: z.number().int().min(1).max(7200).optional(),
+  targetDistanceMeters: z.number().positive().max(100_000).optional(),
 });
 
 export const exerciseDraftSchema = z.object({
@@ -64,6 +65,7 @@ export const exerciseDraftSchema = z.object({
   targetReps: z.number().int().min(1).max(500).optional(),
   targetRepsLabel: z.string().trim().max(REP_LABEL_MAX).optional(),
   targetDurationSeconds: z.number().int().min(1).max(7200).optional(),
+  targetDistanceMeters: z.number().positive().max(100_000).optional(),
   restSeconds: z.number().int().min(0).max(600),
   movements: z.array(circuitMovementSchema).max(3).optional(),
 });
@@ -89,6 +91,11 @@ export const workoutRenameSchema = z.object({
   title: z.string().trim().min(1).max(80),
 });
 
+export const workoutOrderSchema = z.object({
+  programId: id,
+  workoutIds: z.array(z.string().regex(/^[a-z0-9-]{1,64}$/)).min(1).max(200),
+});
+
 export const workoutWarmupSchema = z.object({
   workoutId: z.string().regex(/^[a-z0-9-]{1,64}$/),
   warmup: z.string().trim().max(2000),
@@ -111,6 +118,7 @@ export const sessionSetSchema = z.object({
   reps: z.number().int().min(0).max(500).optional(),
   weight: z.number().min(0).lt(500).optional(),
   durationSeconds: z.number().int().min(0).max(7200).optional(),
+  distanceMeters: z.number().min(0).max(100_000).optional(),
   skipped: z.boolean().optional(),
 });
 

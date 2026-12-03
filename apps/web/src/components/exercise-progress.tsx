@@ -17,7 +17,7 @@ export function ExerciseProgressCharts({
   if (!exercise) {
     return (
       <p className="text-sm text-muted-foreground">
-        Log a workout and the charts for weight, reps, volume, and time will show up here.
+        Log a workout and the charts for weight, reps, volume, time, and distance will show up here.
       </p>
     );
   }
@@ -57,6 +57,15 @@ export function ExerciseProgressCharts({
           points: exercise.duration,
           format: formatDuration,
           tick: formatDuration,
+        }
+      : null,
+    exercise.distance.length
+      ? {
+          key: "distance",
+          title: "Distance",
+          points: exercise.distance,
+          format: (value: number) => formatAmount(value, "m"),
+          tick: formatTick,
         }
       : null,
   ].filter((chart) => chart != null);

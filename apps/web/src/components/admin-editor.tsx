@@ -23,6 +23,7 @@ import {
 import {
   normalizeRepTarget,
   trackingLabel,
+  trackingTypes,
   type Phase,
   type TrackingType,
   type Workout,
@@ -33,13 +34,12 @@ import {
   createWorkout,
   deleteWorkout,
   renameWorkout,
+  reorderWorkouts,
   saveWorkoutWarmup,
   updateExercise,
 } from "@/lib/actions";
 import { storeExerciseVideo, videoFileError } from "@/lib/exercise-video";
 import { cn } from "cn";
-
-const trackingTypes: TrackingType[] = ["weight_reps", "reps", "duration"];
 
 export function AdminEditor({
   programs,
@@ -80,7 +80,21 @@ export function AdminEditor({
   const [published, setPublished] = useState(exercise?.published ?? true);
   const [saved, setSaved] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
+  const [movingId, setMovingId] = useState("");
+  const [orderError, setOrderError] = useState("");
   const clip = editing ? videos[editing.id] : draftVideo;
+  const orderedWorkouts = pendingOrder
+    ? pendingOrder.flatMap((id) => {
+        const match = programWorkouts.find((item) => item.id === id);
+        return match ? [match] : [];
+      })
+    : programWorkouts;
+  const workoutGroups = groupWorkouts(orderedWorkouts, phases);
+
+  useEffect(() => {
+    setPendingOrder(null);
+  }, [workouts, programId]);
 
   function clearDraftVideo() {
     setDraftVideo((current) => {
@@ -117,6 +131,7 @@ export function AdminEditor({
       (item) => item.programId === nextProgramId,
     );
     setProgramId(nextProgramId);
+    setPendingOrder(null);
     setCreating(false);
     setAddingExercise(false);
     setPendingExerciseId(null);
@@ -170,6 +185,35 @@ export function AdminEditor({
     setMovements(movementsFromExercise(next));
     setPublished(next.published ?? true);
     setSaved(false);
+  }
+
+  async function moveWorkout(id: string, direction: -1 | 1) {
+    const groups = groupWorkouts(orderedWorkouts, phases);
+    let changed = false;
+    const next = groups.map((group) => {
+      const index = group.workouts.findIndex((item) => item.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= group.workouts.length) return group;
+      const days = [...group.workouts];
+      const [moved] = days.splice(index, 1);
+      if (!moved) return group;
+      days.splice(target, 0, moved);
+      changed = true;
+      return { ...group, workouts: days };
+    });
+    if (!changed) return;
+    const ids = next.flatMap((group) => group.workouts.map((item) => item.id));
+    setPendingOrder(ids);
+    setMovingId(id);
+    setOrderError("");
+    const result = await reorderWorkouts(programId, ids);
+    setMovingId("");
+    if (result.error) {
+      setPendingOrder(null);
+      setOrderError(result.error);
+      return;
+    }
+    router.refresh();
   }
 
   function clearStoredPreview(exerciseId: string) {
@@ -275,24 +319,56 @@ export function AdminEditor({
               New
             </button>
           </div>
-          {programWorkouts.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => chooseWorkout(item.id)}
-              className={cn(
-                "border px-3 py-2 text-left text-sm",
-                item.id === workout?.id
-                  ? "border-foreground bg-secondary"
-                  : "border-border bg-card",
-              )}
-            >
-              <span className="block">{item.title}</span>
-              {item.phaseTitle ? (
-                <span className="block text-xs opacity-70">{item.phaseTitle}</span>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Up and down set the order members see.
+          </p>
+          {workoutGroups.map((group) => (
+            <div key={group.id} className="grid gap-2">
+              {group.title ? (
+                <p className="text-xs text-muted-foreground">{group.title}</p>
               ) : null}
-            </button>
+              {group.workouts.map((item, index) => (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "grid grid-cols-[minmax(0,1fr)_auto] border",
+                    item.id === workout?.id
+                      ? "border-foreground bg-secondary"
+                      : "border-border bg-card",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => chooseWorkout(item.id)}
+                    className="min-w-0 px-3 py-2 text-left text-sm"
+                  >
+                    <span className="block">{item.title}</span>
+                  </button>
+                  <div className="flex flex-col border-l border-border">
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.title} up`}
+                      disabled={index === 0 || movingId !== ""}
+                      onClick={() => moveWorkout(item.id, -1)}
+                      className="px-2 py-1 text-xs disabled:opacity-30"
+                    >
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.title} down`}
+                      disabled={index === group.workouts.length - 1 || movingId !== ""}
+                      onClick={() => moveWorkout(item.id, 1)}
+                      className="border-t border-border px-2 py-1 text-xs disabled:opacity-30"
+                    >
+                      Down
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           ))}
+          {orderError ? <p className="text-sm text-destructive">{orderError}</p> : null}
         </div>
       </aside>
 
@@ -317,6 +393,7 @@ export function AdminEditor({
                 targetReps: item.targetReps,
                 targetRepsLabel: item.targetRepsLabel,
                 targetDurationSeconds: item.targetDurationSeconds,
+                targetDistanceMeters: item.targetDistanceMeters,
                 restSeconds: item.restSeconds,
                 movements: item.movements?.map((movement) => ({
                   name: movement.name,
@@ -324,6 +401,7 @@ export function AdminEditor({
                   targetReps: movement.targetReps,
                   targetRepsLabel: movement.targetRepsLabel,
                   targetDurationSeconds: movement.targetDurationSeconds,
+                  targetDistanceMeters: movement.targetDistanceMeters,
                 })),
               })),
             });
@@ -386,13 +464,22 @@ export function AdminEditor({
           const form = new FormData(event.currentTarget);
           let targetReps: number | undefined;
           let targetRepsLabel: string | undefined;
+          let targetDistanceMeters: number | undefined;
           const circuitDetails = circuitPayload(circuit, movements);
           if ("error" in circuitDetails) {
             setError(circuitDetails.error ?? "Check the circuit.");
             setSaved(false);
             return;
           }
-          if (!circuit && trackingType !== "duration") {
+          if (!circuit && trackingType === "distance") {
+            const meters = Number(form.get("distance"));
+            if (!Number.isFinite(meters) || meters <= 0 || meters > 100000) {
+              setError("Add a distance in meters.");
+              setSaved(false);
+              return;
+            }
+            targetDistanceMeters = meters;
+          } else if (!circuit && trackingType !== "duration") {
             const reps = normalizeRepTarget(
               String(form.get("reps") ?? ""),
               editing?.targetReps,
@@ -420,8 +507,13 @@ export function AdminEditor({
               ? circuitDetails.movements?.[0]?.targetRepsLabel
               : targetRepsLabel,
             targetDurationSeconds: circuit
-              ? (circuitDetails.movements?.[0]?.targetDurationSeconds ?? 45)
-              : Number(form.get("duration") || editing?.targetDurationSeconds || 45),
+              ? circuitDetails.movements?.[0]?.targetDurationSeconds
+              : trackingType === "duration"
+                ? Number(form.get("duration") || editing?.targetDurationSeconds || 45)
+                : undefined,
+            targetDistanceMeters: circuit
+              ? circuitDetails.movements?.[0]?.targetDistanceMeters
+              : targetDistanceMeters,
             restSeconds: Number(form.get("rest")),
             movements: circuitDetails.movements,
             published,
@@ -557,7 +649,7 @@ export function AdminEditor({
         {circuit ? null : (
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Tracking</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {trackingTypes.map((type) => (
               <button
                 key={type}
@@ -601,6 +693,17 @@ export function AdminEditor({
                 name="duration"
                 defaultValue={editing?.targetDurationSeconds ?? 45}
                 key={`duration-${editing?.id ?? "new"}`}
+              />
+            </Field>
+          ) : trackingType === "distance" ? (
+            <Field label="Target meters" htmlFor="target-distance">
+              <Input
+                id="target-distance"
+                className="h-11"
+                inputMode="decimal"
+                name="distance"
+                defaultValue={editing?.targetDistanceMeters ?? 400}
+                key={`distance-${editing?.id ?? "new"}`}
               />
             </Field>
           ) : (
@@ -921,4 +1024,36 @@ function DeleteWorkout({
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
+}
+
+function groupWorkouts(workouts: Workout[], phases: Phase[]) {
+  const programId = workouts[0]?.programId;
+  const orderedPhases = phases
+    .filter((phase) => phase.programId === programId)
+    .sort((a, b) => a.position - b.position);
+  const used = new Set<string>();
+  const groups: { id: string; title: string; workouts: Workout[] }[] = [];
+  for (const phase of orderedPhases) {
+    const days = workouts.filter((workout) => workout.phaseId === phase.id);
+    if (!days.length) continue;
+    used.add(phase.id);
+    groups.push({ id: phase.id, title: phase.title, workouts: days });
+  }
+  const open = workouts.filter((workout) => !workout.phaseId);
+  if (open.length) {
+    groups.push({
+      id: "open",
+      title: orderedPhases.length ? "No phase" : "",
+      workouts: open,
+    });
+  }
+  const rest = workouts.filter((workout) => workout.phaseId && !used.has(workout.phaseId));
+  if (rest.length) {
+    groups.push({
+      id: "other",
+      title: rest[0]?.phaseTitle || "Other",
+      workouts: rest,
+    });
+  }
+  return groups;
 }

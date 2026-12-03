@@ -2,10 +2,8 @@
 
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/field";
-import { normalizeRepTarget, trackingLabel, type CircuitMovement, type TrackingType } from "@/lib/content";
+import { normalizeRepTarget, trackingLabel, trackingTypes, type CircuitMovement, type TrackingType } from "@/lib/content";
 import { cn } from "cn";
-
-const trackingTypes: TrackingType[] = ["weight_reps", "reps", "duration"];
 
 export type MovementDraft = {
   key: string;
@@ -13,6 +11,7 @@ export type MovementDraft = {
   trackingType: TrackingType;
   repsLabel: string;
   targetDuration: string;
+  targetDistance: string;
 };
 
 export function blankMovement(key: string): MovementDraft {
@@ -22,6 +21,7 @@ export function blankMovement(key: string): MovementDraft {
     trackingType: "weight_reps",
     repsLabel: "8",
     targetDuration: "45",
+    targetDistance: "400",
   };
 }
 
@@ -36,6 +36,7 @@ export function movementsFromExercise(exercise?: { movements?: CircuitMovement[]
       movement.targetRepsLabel ??
       (movement.targetReps != null ? String(movement.targetReps) : "8"),
     targetDuration: String(movement.targetDurationSeconds ?? 45),
+    targetDistance: String(movement.targetDistanceMeters ?? 400),
   }));
 }
 
@@ -49,6 +50,7 @@ export function circuitPayload(enabled: boolean, drafts: MovementDraft[]) {
     targetReps?: number;
     targetRepsLabel?: string;
     targetDurationSeconds?: number;
+    targetDistanceMeters?: number;
   }[] = [];
   for (const draft of filled) {
     const name = draft.name.trim();
@@ -61,6 +63,18 @@ export function circuitPayload(enabled: boolean, drafts: MovementDraft[]) {
         name,
         trackingType: draft.trackingType,
         targetDurationSeconds: seconds,
+      });
+      continue;
+    }
+    if (draft.trackingType === "distance") {
+      const meters = Number(draft.targetDistance);
+      if (!Number.isFinite(meters) || meters <= 0) {
+        return { error: `Add a distance for ${name}.` };
+      }
+      movements.push({
+        name,
+        trackingType: draft.trackingType,
+        targetDistanceMeters: meters,
       });
       continue;
     }
@@ -136,7 +150,7 @@ export function CircuitEditor({
                   }
                 />
               </Field>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {trackingTypes.map((type) => (
                   <button
                     key={type}
@@ -174,6 +188,24 @@ export function CircuitEditor({
                         movements.map((item) =>
                           item.key === movement.key
                             ? { ...item, targetDuration: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+              ) : movement.trackingType === "distance" ? (
+                <Field label="Target meters" htmlFor={`${movement.key}-distance`}>
+                  <Input
+                    id={`${movement.key}-distance`}
+                    className="h-11"
+                    inputMode="decimal"
+                    value={movement.targetDistance}
+                    onChange={(event) =>
+                      onChange(
+                        movements.map((item) =>
+                          item.key === movement.key
+                            ? { ...item, targetDistance: event.target.value }
                             : item,
                         ),
                       )

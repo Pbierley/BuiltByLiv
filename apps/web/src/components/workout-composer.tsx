@@ -15,6 +15,7 @@ import {
 import {
   normalizeRepTarget,
   trackingLabel,
+  trackingTypes,
   type Exercise,
   type Phase,
   type TrackingType,
@@ -34,6 +35,7 @@ type DraftExercise = {
   sets: string;
   repsLabel: string;
   targetDuration: string;
+  targetDistance: string;
   restSeconds: string;
   circuit: boolean;
   movements: MovementDraft[];
@@ -41,8 +43,6 @@ type DraftExercise = {
   videoUrl: string;
   videoFile: File | null;
 };
-
-const trackingTypes: TrackingType[] = ["weight_reps", "reps", "duration"];
 
 export function WorkoutComposer({
   programs,
@@ -137,9 +137,18 @@ export function WorkoutComposer({
           const sets = numberOr(exercise.sets, 3);
           let targetReps: number | undefined;
           let targetRepsLabel: string | undefined;
+          let targetDistanceMeters: number | undefined;
           if (circuitDetails.movements?.[0]) {
             targetReps = circuitDetails.movements[0].targetReps;
             targetRepsLabel = circuitDetails.movements[0].targetRepsLabel;
+            targetDistanceMeters = circuitDetails.movements[0].targetDistanceMeters;
+          } else if (trackingType === "distance") {
+            const meters = numberOr(exercise.targetDistance, 0);
+            if (meters <= 0) {
+              setError("Add a distance in meters.");
+              return;
+            }
+            targetDistanceMeters = meters;
           } else if (trackingType !== "duration") {
             const reps = normalizeRepTarget(exercise.repsLabel);
             if ("error" in reps) {
@@ -163,11 +172,13 @@ export function WorkoutComposer({
                 ? (circuitDetails.movements?.[0]?.targetDurationSeconds ??
                   numberOr(exercise.targetDuration, 45))
                 : undefined,
+            targetDistanceMeters,
             restSeconds: numberOr(exercise.restSeconds, 60),
             logged: [],
             movements: circuitDetails.movements?.map((movement, index) => ({
               position: index + 1,
               ...movement,
+              targetDistanceMeters: movement.targetDistanceMeters,
             })),
           });
         }
@@ -354,7 +365,7 @@ export function WorkoutComposer({
               onChange={(movements) => updateExercise(exercise.key, { movements })}
             />
             {exercise.circuit ? null : (
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {trackingTypes.map((type) => (
                 <button
                   key={type}
@@ -397,6 +408,20 @@ export function WorkoutComposer({
                     onChange={(event) =>
                       updateExercise(exercise.key, {
                         targetDuration: event.target.value,
+                      })
+                    }
+                  />
+                </Field>
+              ) : exercise.trackingType === "distance" ? (
+                <Field label="Target meters" htmlFor={`${exercise.key}-distance`}>
+                  <Input
+                    id={`${exercise.key}-distance`}
+                    className="h-11"
+                    inputMode="decimal"
+                    value={exercise.targetDistance}
+                    onChange={(event) =>
+                      updateExercise(exercise.key, {
+                        targetDistance: event.target.value,
                       })
                     }
                   />
@@ -481,6 +506,7 @@ function blankExercise(key: string): DraftExercise {
     sets: "3",
     repsLabel: "8",
     targetDuration: "45",
+    targetDistance: "400",
     restSeconds: "90",
     circuit: false,
     movements: movementsFromExercise(),

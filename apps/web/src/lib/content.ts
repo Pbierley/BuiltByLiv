@@ -29,12 +29,15 @@ export function venmoNote(email: string) {
   return `Built By Liv (${email})`;
 }
 
-export type TrackingType = "weight_reps" | "reps" | "duration";
+export type TrackingType = "weight_reps" | "reps" | "duration" | "distance";
+
+export const trackingTypes: TrackingType[] = ["weight_reps", "reps", "duration", "distance"];
 
 export type LoggedSet = {
   weight?: number;
   reps?: number;
   durationSeconds?: number;
+  distanceMeters?: number;
   skipped?: boolean;
   setIndex?: number;
   movement?: number;
@@ -47,6 +50,7 @@ export type CircuitMovement = {
   targetReps?: number;
   targetRepsLabel?: string;
   targetDurationSeconds?: number;
+  targetDistanceMeters?: number;
 };
 
 export type Exercise = {
@@ -59,6 +63,7 @@ export type Exercise = {
   targetReps?: number;
   targetRepsLabel?: string;
   targetDurationSeconds?: number;
+  targetDistanceMeters?: number;
   restSeconds: number;
   logged: LoggedSet[];
   allLogs?: LoggedSet[];
@@ -393,10 +398,17 @@ export function restLabel(seconds: number) {
   return `${formatDuration(seconds)} rest`;
 }
 
+export function formatMeters(meters: number) {
+  const value = Number(meters);
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return `${text} m`;
+}
+
 export function trackingLabel(type: TrackingType) {
   if (type === "weight_reps") return "Weight and reps";
   if (type === "reps") return "Reps";
-  return "Time";
+  if (type === "duration") return "Time";
+  return "Distance";
 }
 
 export const REP_LABEL_MAX = 80;
@@ -407,6 +419,9 @@ export function prescriptionLabel(exercise: Exercise) {
   }
   if (exercise.trackingType === "duration") {
     return `${exercise.sets} × ${formatDuration(exercise.targetDurationSeconds ?? 0)}`;
+  }
+  if (exercise.trackingType === "distance") {
+    return `${exercise.sets} × ${formatMeters(exercise.targetDistanceMeters ?? 0)}`;
   }
   const reps = exercise.targetRepsLabel?.trim() || exercise.targetReps;
   return `${exercise.sets} × ${reps}`;
