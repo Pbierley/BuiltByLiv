@@ -16,8 +16,8 @@ const steps = [
   },
   {
     number: "02",
-    title: "Add a card",
-    copy: `The first ${membership.trialDays} days are free. You will see the price before you confirm.`,
+    title: "Train for a week",
+    copy: `The first ${membership.trialDays} days are free. After that, pay on Venmo and Liv turns access on.`,
   },
   {
     number: "03",
@@ -41,8 +41,8 @@ export default function HomePage() {
           </h1>
           <p className="mt-6 max-w-lg text-lg leading-8 text-muted-foreground">
             Liv&apos;s programs, a demo for every exercise, and a log for the
-            weight, the reps, or the time. One week free when you put a card
-            on file.
+            weight, the reps, or the time. The first week is free. After that,
+            pay on Venmo.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Button className="h-12 px-5 sm:w-auto" asChild>
@@ -79,10 +79,12 @@ export default function HomePage() {
             <span className="font-medium">
               ${membership.price}/{membership.interval}
             </span>{" "}
-            after {membership.trialDays} free days. A card is required to start.
+            after {membership.trialDays} free days, paid on Venmo. The site
+            does not charge a card.
           </p>
           <p className="text-muted-foreground">
-            Cancel before the trial ends and you are not charged.
+            Liv confirms the payment and access lasts {membership.accessMonths}{" "}
+            months.
           </p>
         </div>
       </section>

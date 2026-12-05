@@ -1,9 +1,13 @@
 import Link from "next/link";
-import { listPrograms, listWorkouts } from "@/lib/queries";
+import { TrialEnded } from "@/components/trial-ended";
+import { getViewer, listPrograms, listWorkouts } from "@/lib/queries";
 
 export const metadata = { title: "Programs" };
 
 export default async function ProgramsPage() {
+  const viewer = await getViewer();
+  if (!viewer) return null;
+  if (viewer.blocked) return <TrialEnded email={viewer.email} />;
   const programs = await listPrograms();
   const workouts = await listWorkouts();
 
@@ -16,7 +20,7 @@ export default async function ProgramsPage() {
         <h1 className="mt-2 font-display text-4xl tracking-tight">Programs</h1>
         <p className="mt-2 max-w-xl text-muted-foreground">
           Strength Foundations is 12 weeks. Each phase lasts three weeks, and
-          later workouts stay locked until you reach that phase.
+          every workout is open.
         </p>
       </div>
       <ul className="grid gap-4">

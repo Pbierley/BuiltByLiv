@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field } from "@/components/field";
-import { membership } from "@/lib/content";
+import { membership, venmo } from "@/lib/content";
 
 export const metadata = { title: "Start trial" };
 
@@ -14,71 +12,36 @@ export default function CheckoutPage() {
           Free week
         </p>
         <h1 className="mt-3 font-display text-5xl tracking-tight">
-          Add a card to start.
+          Start with email. Pay on Venmo after the week.
         </h1>
         <p className="mt-4 max-w-md leading-7 text-muted-foreground">
-          Nothing is charged today. On day {membership.trialDays + 1} the
-          membership renews at ${membership.price} a {membership.interval} until
-          you cancel.
+          The site does not charge a card. Create an account for{" "}
+          {membership.trialDays} free days. After that, send ${membership.price}{" "}
+          on Venmo and Liv turns access on for {membership.accessMonths} months.
         </p>
         <dl className="mt-8 grid gap-4 border border-border bg-card p-5 text-sm">
-          <Row label="Today" value="$0.00" />
+          <Row label="Today" value="Create an account, $0" />
           <Row
             label={`After ${membership.trialDays} days`}
-            value={`$${membership.price}.00`}
+            value={`$${membership.price} on Venmo`}
           />
-          <Row label="Then" value={`$${membership.price} / ${membership.interval}`} />
-          <Row
-            label="How to cancel"
-            value="Account, then Billing, before the trial ends"
-          />
+          <Row label="Access after Liv invites you" value={`${membership.accessMonths} months`} />
+          <Row label="Venmo" value={`@${venmo.username}`} />
         </dl>
       </section>
 
-      <div className="grid gap-4 border border-border bg-card p-5">
-        <Field label="Name on card" htmlFor="card-name">
-          <Input id="card-name" autoComplete="cc-name" className="h-11" />
-        </Field>
-        <Field label="Card number" htmlFor="card-number">
-          <Input
-            id="card-number"
-            inputMode="numeric"
-            autoComplete="cc-number"
-            placeholder="1234 1234 1234 1234"
-            className="h-11"
-          />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Expiry" htmlFor="card-expiry">
-            <Input
-              id="card-expiry"
-              autoComplete="cc-exp"
-              placeholder="MM / YY"
-              className="h-11"
-            />
-          </Field>
-          <Field label="CVC" htmlFor="card-cvc">
-            <Input
-              id="card-cvc"
-              inputMode="numeric"
-              autoComplete="cc-csc"
-              placeholder="123"
-              className="h-11"
-            />
-          </Field>
-        </div>
+      <div className="grid content-start gap-4 border border-border bg-card p-5">
         <p className="text-sm leading-6 text-muted-foreground">
-          By starting the trial you agree to be charged ${membership.price} on
-          day {membership.trialDays + 1}, then every {membership.interval}, until
-          you cancel. Cancel from Account → Billing and you will not be charged
-          for a trial you end in time.
+          In the Venmo note, write Built By Liv and the email on your account.
+          Liv confirms the payment and sends an invite. Nothing on this site
+          stores a card number.
         </p>
         <Button className="h-12" asChild>
-          <Link href="/app">Start {membership.trialDays}-day trial</Link>
+          <Link href="/signup">Create an account</Link>
         </Button>
-        <p className="text-xs text-muted-foreground">
-          Preview only. This form does not send or store a card.
-        </p>
+        <Button variant="outline" className="h-12" asChild>
+          <Link href="/pay">Pay with Venmo</Link>
+        </Button>
         <Link href="/terms" className="text-sm text-muted-foreground hover:text-foreground">
           Membership terms
         </Link>

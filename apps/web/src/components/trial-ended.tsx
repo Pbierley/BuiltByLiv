@@ -19,7 +19,7 @@ export async function TrialEnded({ email }: { email: string }) {
         qrUrl={qrUrl}
         eyebrow="Trial ended"
         title="Pay to continue"
-        description={`The ${membership.trialDays}-day trial is over. The workouts stay locked until you pay Liv $${membership.price} on Venmo. She matches the note to this account and turns access back on for ${membership.accessMonths} months.`}
+        description={`The ${membership.trialDays}-day trial is over. Workouts stay closed until you pay Liv $${membership.price} on Venmo. History, past weigh-ins, and your account stay open. She matches the note to this account and turns access back on for ${membership.accessMonths} months.`}
       />
       <form action={signOut} className="mx-auto -mt-8 mb-16 w-full max-w-xl px-5">
         <Button type="submit" variant="outline" className="h-11">

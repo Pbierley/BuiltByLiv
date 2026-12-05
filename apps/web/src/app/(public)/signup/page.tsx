@@ -11,7 +11,7 @@ export default function SignupPage() {
       <div>
         <h1 className="font-display text-4xl tracking-tight">Create your account</h1>
         <p className="mt-2 text-muted-foreground">
-          Next you will confirm your email, then add a card for the free week.
+          The first week is free. After that, pay on Venmo and Liv turns access on.
         </p>
       </div>
       <SocialAuth />

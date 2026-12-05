@@ -12,15 +12,16 @@ export function InviteSession() {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const accessToken = hash.get("access_token");
     const refreshToken = hash.get("refresh_token");
-    const code = new URLSearchParams(window.location.search).get("code");
-    if (!accessToken && !refreshToken && !code) return;
-
-    let cancelled = false;
+    if (!accessToken && !refreshToken) return;
     if (!accessToken || !refreshToken) {
       window.history.replaceState(null, "", window.location.pathname);
-      setError("This link could not be opened. Ask Liv to send it again.");
+      queueMicrotask(() => {
+        setError("This link could not be opened. Ask Liv to send it again.");
+      });
       return;
     }
+
+    let cancelled = false;
 
     acceptInviteSession(accessToken, refreshToken).then((result) => {
       if (cancelled) return;

@@ -88,10 +88,16 @@ export function WorkoutSession({
   }
 
   async function persist(complete: boolean) {
+    const sets = loggedPayload();
+    if (sets.some((set) => set.reps != null && !Number.isInteger(set.reps))) {
+      setError("Use a whole number of reps.");
+      return false;
+    }
+    setError("");
     const result = await saveSession({
       workoutId: workout.id,
       complete,
-      sets: loggedPayload(),
+      sets,
     });
     if (result.error) setError(result.error);
     return !result.error;
@@ -420,6 +426,7 @@ function MovementLog({
       <SetField
         label="Reps"
         value={set.reps}
+        inputMode="numeric"
         onChange={(reps) => onChange({ reps })}
         className={trackingType === "reps" ? "col-span-2" : undefined}
       />
@@ -432,17 +439,19 @@ function SetField({
   value,
   onChange,
   className,
+  inputMode = "decimal",
 }: {
   label: string;
   value?: number;
   onChange: (value: number | undefined) => void;
   className?: string;
+  inputMode?: "decimal" | "numeric";
 }) {
   return (
     <label className={cn("grid gap-1 text-xs text-muted-foreground", className)}>
       {label}
       <Input
-        inputMode="decimal"
+        inputMode={inputMode}
         className="h-11 text-base"
         value={value ?? ""}
         onChange={(event) =>

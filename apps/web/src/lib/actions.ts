@@ -119,9 +119,10 @@ export async function requestPasswordReset(formData: FormData): Promise<ActionRe
   try {
     const supabase = await createSupabase();
     const origin = siteOrigin((await headers()).get("origin"));
-    await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${origin}/auth/callback?next=/reset`,
     });
+    if (error) return { error: "The reset email could not be sent. Wait a moment and try again." };
   } catch (error) {
     if (error instanceof ConfigError) return { error: "Accounts are not configured yet." };
     throw error;
@@ -226,7 +227,7 @@ export async function saveWeighIn(formData: FormData): Promise<ActionResult> {
     return { error: "Renew the membership to add a weigh-in. Past entries stay visible." };
   }
 
-  const supabase = await createSupabase();
+  const supabase = await dataClient(viewer.role);
   const { error } = await supabase.from("body_weight_entries").insert({
     user_id: viewer.id,
     weighed_on: parsed.data.weighedOn,
@@ -240,8 +241,10 @@ export async function saveWeighIn(formData: FormData): Promise<ActionResult> {
 
 export async function deleteWeighIn(id: string): Promise<ActionResult> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "That entry was not found." };
-  const supabase = await createSupabase();
-  const { error } = await supabase.from("body_weight_entries").delete().eq("id", id);
+  const viewer = await getViewer();
+  if (!viewer) return { error: "Log in again." };
+  const supabase = await dataClient(viewer.role);
+  const { error } = await supabase.from("body_weight_entries").delete().eq("id", id).eq("user_id", viewer.id);
   if (error) return { error: "The weigh-in could not be removed." };
   revalidatePath("/app/weight");
   revalidatePath("/app");
@@ -250,14 +253,14 @@ export async function deleteWeighIn(id: string): Promise<ActionResult> {
 
 export async function saveSession(input: unknown): Promise<ActionResult> {
   const parsed = sessionSaveSchema.safeParse(input);
-  if (!parsed.success) return { error: "The set log could not be saved." };
+  if (!parsed.success) return { error: sessionInputError(parsed.error.issues) };
   const viewer = await getViewer();
   if (!viewer) return { error: "Log in again." };
   if (viewer.status === "expired") {
     return { error: "Renew the membership to log a workout. History stays visible." };
   }
 
-  const supabase = await createSupabase();
+  const supabase = await dataClient(viewer.role);
   const { data: workout } = await supabase
     .from("workouts")
     .select("id, title")
@@ -289,6 +292,7 @@ export async function saveSession(input: unknown): Promise<ActionResult> {
     if (error || !created) return { error: "The workout could not be saved." };
     sessionId = created.id;
   }
+  if (!sessionId) return { error: "The workout could not be saved." };
 
   const rows = parsed.data.sets
     .filter(
@@ -319,44 +323,18 @@ export async function saveSession(input: unknown): Promise<ActionResult> {
       skipped: Boolean(set.skipped),
     }));
 
+  const previous = await readSessionSets(supabase, sessionId);
+  if (previous.error) return { error: "The set log could not be saved." };
   const { error: deleteError } = await supabase
     .from("session_sets")
     .delete()
     .eq("session_id", sessionId);
   if (deleteError) return { error: "The set log could not be saved." };
   if (rows.length) {
-    const { error } = await supabase.from("session_sets").insert(rows);
-    if (error && columnMissing(error, "movement_position")) {
-      if (rows.some((row) => row.movement_position > 1)) {
-        return { error: circuitMigrationMessage };
-      }
-      const plain = rows.map(({ movement_position: _movement, ...row }) => row);
-      const retry = await supabase.from("session_sets").insert(plain);
-      if (retry.error && columnMissing(retry.error, "distance_meters")) {
-        if (plain.some((row) => row.distance_meters != null)) {
-          return { error: distanceMigrationMessage };
-        }
-        const withoutDistance = plain.map(({ distance_meters: _distance, ...row }) => row);
-        const again = await supabase.from("session_sets").insert(withoutDistance);
-        if (again.error) return { error: "The set log could not be saved." };
-      } else if (retry.error?.code === "23514") {
-        return { error: distanceMigrationMessage };
-      } else if (retry.error) {
-        return { error: "The set log could not be saved." };
-      }
-    } else if (error && columnMissing(error, "distance_meters")) {
-      if (rows.some((row) => row.distance_meters != null)) {
-        return { error: distanceMigrationMessage };
-      }
-      const plain = rows.map(({ distance_meters: _distance, ...row }) => row);
-      const retry = await supabase.from("session_sets").insert(plain);
-      if (retry.error) return { error: "The set log could not be saved." };
-    } else if (error?.code === "23505") {
-      return { error: circuitMigrationMessage };
-    } else if (error?.code === "23514") {
-      return { error: distanceMigrationMessage };
-    } else if (error) {
-      return { error: "The set log could not be saved." };
+    const message = await insertSessionSets(supabase, rows);
+    if (message) {
+      if (previous.rows.length) await insertSessionSets(supabase, previous.rows);
+      return { error: message };
     }
   }
 
@@ -451,6 +429,120 @@ function prepareExercise<T extends { movements?: MovementInput[] }>(exercise: T)
     },
     movements,
   };
+}
+
+type SetRow = {
+  session_id: string;
+  workout_exercise_id: string;
+  set_index: number;
+  tracking_type: string;
+  movement_position?: number;
+  reps: number | null;
+  weight_kg: number | null;
+  duration_seconds: number | null;
+  distance_meters?: number | null;
+  skipped: boolean;
+};
+
+function sessionInputError(issues: { path: PropertyKey[] }[]) {
+  const path = issues[0]?.path.map(String).join(".") ?? "";
+  if (path.includes("reps")) return "Use a whole number of reps.";
+  if (path.includes("weight")) return "Enter a weight from 0 up to 499.";
+  if (path.includes("durationSeconds")) return "Enter the time as whole seconds.";
+  if (path.includes("distanceMeters")) return "Enter the distance in meters.";
+  return "The set log could not be saved.";
+}
+
+async function dataClient(role: "member" | "admin") {
+  if (role === "admin") {
+    try {
+      return createServiceClient();
+    } catch (error) {
+      if (!(error instanceof ConfigError)) throw error;
+    }
+  }
+  return createSupabase();
+}
+
+async function readSessionSets(
+  supabase: Awaited<ReturnType<typeof dataClient>>,
+  sessionId: string,
+) {
+  const queries = [
+    "workout_exercise_id, set_index, tracking_type, movement_position, reps, weight_kg, duration_seconds, distance_meters, skipped",
+    "workout_exercise_id, set_index, tracking_type, movement_position, reps, weight_kg, duration_seconds, skipped",
+    "workout_exercise_id, set_index, tracking_type, reps, weight_kg, duration_seconds, skipped",
+  ];
+  let data: Record<string, unknown>[] | null = null;
+  let error: { code?: string; message?: string } | null = null;
+  for (const columns of queries) {
+    const result = await supabase.from("session_sets").select(columns).eq("session_id", sessionId);
+    data = result.data as Record<string, unknown>[] | null;
+    error = result.error;
+    if (!error) break;
+    if (!columnMissing(error, "distance_meters") && !columnMissing(error, "movement_position")) break;
+  }
+  if (error) return { error, rows: [] as SetRow[] };
+  return {
+    error: null,
+    rows: (data ?? []).map((row) => ({
+      session_id: sessionId,
+      workout_exercise_id: String(row.workout_exercise_id),
+      set_index: Number(row.set_index),
+      tracking_type: String(row.tracking_type),
+      movement_position: row.movement_position == null ? undefined : Number(row.movement_position),
+      reps: row.reps == null ? null : Number(row.reps),
+      weight_kg: row.weight_kg == null ? null : Number(row.weight_kg),
+      duration_seconds: row.duration_seconds == null ? null : Number(row.duration_seconds),
+      distance_meters:
+        "distance_meters" in row
+          ? row.distance_meters == null
+            ? null
+            : Number(row.distance_meters)
+          : undefined,
+      skipped: Boolean(row.skipped),
+    })),
+  };
+}
+
+function omitColumn<T extends object, K extends keyof T>(row: T, key: K) {
+  const next = { ...row };
+  delete next[key];
+  return next;
+}
+
+async function insertSessionSets(
+  supabase: Awaited<ReturnType<typeof dataClient>>,
+  rows: SetRow[],
+) {
+  if (!rows.length) return null;
+  const { error } = await supabase.from("session_sets").insert(rows);
+  if (error && columnMissing(error, "movement_position")) {
+    if (rows.some((row) => (row.movement_position ?? 1) > 1)) return circuitMigrationMessage;
+    const plain = rows.map((row) => omitColumn(row, "movement_position"));
+    const retry = await supabase.from("session_sets").insert(plain);
+    if (retry.error && columnMissing(retry.error, "distance_meters")) {
+      if (plain.some((row) => row.distance_meters != null)) return distanceMigrationMessage;
+      const withoutDistance = plain.map((row) => omitColumn(row, "distance_meters"));
+      const again = await supabase.from("session_sets").insert(withoutDistance);
+      if (again.error) return "The set log could not be saved.";
+      return null;
+    }
+    if (retry.error?.code === "23514") return distanceMigrationMessage;
+    if (retry.error) return "The set log could not be saved.";
+    return null;
+  }
+  if (error && columnMissing(error, "distance_meters")) {
+    if (rows.some((row) => row.distance_meters != null)) return distanceMigrationMessage;
+    const plain = rows.map((row) => omitColumn(row, "distance_meters"));
+    const retry = await supabase.from("session_sets").insert(plain);
+    if (retry.error) return "The set log could not be saved.";
+    return null;
+  }
+  if (error?.code === "23505") return circuitMigrationMessage;
+  if (error?.code === "23514") return distanceMigrationMessage;
+  if (error) return "The set log could not be saved.";
+  return null;
 }
 
 function columnMissing(error: { code?: string; message?: string }, column: string) {
@@ -1196,7 +1288,7 @@ export async function inviteMember(formData: FormData): Promise<ActionResult> {
 
   const origin = siteOrigin((await headers()).get("origin"));
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${origin}/reset`,
+    redirectTo: `${origin}/auth/callback?next=/reset`,
   });
   if (error || !data.user) {
     if (error && alreadyRegistered(error.message)) {

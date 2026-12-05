@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { PhaseWorkoutList } from "@/components/phase-workout-list";
+import { TrialEnded } from "@/components/trial-ended";
 import { getViewer, listPhases, listWeighIns, listWorkouts, openWorkoutId } from "@/lib/queries";
 
 export const metadata = { title: "Home" };
@@ -8,6 +9,7 @@ export const metadata = { title: "Home" };
 export default async function MemberHomePage() {
   const viewer = await getViewer();
   if (!viewer) return null;
+  if (viewer.blocked) return <TrialEnded email={viewer.email} />;
   const [workouts, phases, weighIns, continueId] = await Promise.all([
     listWorkouts("strength-foundations"),
     listPhases("strength-foundations"),

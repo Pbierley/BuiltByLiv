@@ -12,7 +12,7 @@ export default function VerifyPage() {
       <h1 className="font-display text-4xl tracking-tight">Check your email</h1>
       <p className="leading-7 text-muted-foreground">
         Confirm the address on your account before the trial starts. The link
-        expires in a day. After that, you will add a payment method.
+        expires in a day. The first week is free. After that, pay on Venmo.
       </p>
       <Button className="h-11" asChild>
         <Link href="/checkout">Continue to checkout</Link>

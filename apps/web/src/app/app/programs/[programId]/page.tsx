@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageFallback } from "@/components/page-fallback";
+import { TrialEnded } from "@/components/trial-ended";
 import { PhaseWorkoutList } from "@/components/phase-workout-list";
 import { programs } from "@/lib/content";
 import { getViewer, listPhases, listPrograms, listWorkouts } from "@/lib/queries";
@@ -32,6 +33,7 @@ async function ProgramDetail({
   const { programId } = await params;
   const viewer = await getViewer();
   if (!viewer) return null;
+  if (viewer.blocked) return <TrialEnded email={viewer.email} />;
   const programsFromDb = await listPrograms();
   const program = programsFromDb.find((item) => item.id === programId);
   if (!program) notFound();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -80,21 +80,32 @@ export function AdminEditor({
   const [published, setPublished] = useState(exercise?.published ?? true);
   const [saved, setSaved] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
-  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
+  const orderKey = `${programId}:${programWorkouts.map((item) => item.id).sort().join()}`;
+  const [pendingOrder, setPendingOrderState] = useState<{ key: string; ids: string[] } | null>(
+    null,
+  );
+  const pendingIds = pendingOrder?.key === orderKey ? pendingOrder.ids : null;
+  function setPendingOrder(ids: string[] | null) {
+    setPendingOrderState(ids ? { key: orderKey, ids } : null);
+  }
   const [movingId, setMovingId] = useState("");
   const [orderError, setOrderError] = useState("");
   const clip = editing ? videos[editing.id] : draftVideo;
-  const orderedWorkouts = pendingOrder
-    ? pendingOrder.flatMap((id) => {
+  const orderedWorkouts = pendingIds
+    ? pendingIds.flatMap((id) => {
         const match = programWorkouts.find((item) => item.id === id);
         return match ? [match] : [];
       })
     : programWorkouts;
   const workoutGroups = groupWorkouts(orderedWorkouts, phases);
-
-  useEffect(() => {
-    setPendingOrder(null);
-  }, [workouts, programId]);
+  const pendingReady =
+    pendingExerciseId != null &&
+    workouts.some((item) => item.exercises.some((entry) => entry.id === pendingExerciseId));
+  if (pendingReady && pendingExerciseId) {
+    setExerciseId(pendingExerciseId);
+    setAddingExercise(false);
+    setPendingExerciseId(null);
+  }
 
   function clearDraftVideo() {
     setDraftVideo((current) => {
@@ -114,17 +125,6 @@ export function AdminEditor({
     setSaved(false);
     setError("");
   }
-
-  useEffect(() => {
-    if (!pendingExerciseId) return;
-    const found = workouts.some((item) =>
-      item.exercises.some((entry) => entry.id === pendingExerciseId),
-    );
-    if (!found) return;
-    setExerciseId(pendingExerciseId);
-    setAddingExercise(false);
-    setPendingExerciseId(null);
-  }, [pendingExerciseId, workouts]);
 
   function chooseProgram(nextProgramId: string) {
     const nextWorkouts = library.filter(
@@ -892,8 +892,8 @@ function PhaseAssign({
     <fieldset className="grid gap-2 border border-border bg-card p-4 sm:p-5">
       <legend className="px-1 text-sm font-medium">Phase</legend>
       <p className="text-sm text-muted-foreground">
-        Members can open this workout once they reach the phase. A workout
-        with no phase stays open.
+        Members can open this workout from any phase. The phase is the label
+        they see in the program. A workout with no phase stays in the open list.
       </p>
       <div className="flex flex-wrap gap-2">
         <PhaseChoice

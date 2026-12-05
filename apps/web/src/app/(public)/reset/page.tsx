@@ -9,7 +9,7 @@ export const metadata = { title: "Choose a password" };
 export default function ResetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token_hash?: string; type?: string }>;
+  searchParams: Promise<{ token_hash?: string; type?: string; code?: string }>;
 }) {
   return (
     <Suspense fallback={<div className="px-5 py-16 text-sm text-muted-foreground">Loading</div>}>
@@ -21,9 +21,12 @@ export default function ResetPage({
 async function ResetContent({
   searchParams,
 }: {
-  searchParams: Promise<{ token_hash?: string; type?: string }>;
+  searchParams: Promise<{ token_hash?: string; type?: string; code?: string }>;
 }) {
   const params = await searchParams;
+  if (params.code) {
+    redirect(`/auth/callback?code=${encodeURIComponent(params.code)}&next=/reset`);
+  }
   if (params.token_hash && params.type) {
     const next = new URLSearchParams({
       token_hash: params.token_hash,

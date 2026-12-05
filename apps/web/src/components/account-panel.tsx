@@ -120,19 +120,13 @@ export function AccountPanel({
       <section className="grid gap-3 border border-border bg-card p-5">
         <h2 className="font-display text-2xl tracking-tight">Billing</h2>
         <p className="text-sm leading-6">
-          {viewer.statusLabel}. The membership is ${membership.price} a month after the trial.
-          Card numbers are never stored on this site. Cancel before the trial
-          ends and you will not be charged.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          If you subscribed in the App Store or Google Play, cancel there. This
-          screen can only change a card billed on the website.
+          {viewer.statusLabel}. Email signup includes {membership.trialDays} free
+          days. After that, the membership is ${membership.price} on Venmo.
+          This site does not charge a card.
         </p>
         <p className="text-sm leading-6">
-          Pay the ${membership.price} monthly membership on Venmo. In the
-          payment note, write {venmoNote(viewer.email)}. Access starts after
-          Liv sends an invite and lasts {membership.accessMonths} months. This
-          site does not collect that payment.
+          In the payment note, write {venmoNote(viewer.email)}. Access starts
+          after Liv sends an invite and lasts {membership.accessMonths} months.
         </p>
         <Link href="/pay" className="text-sm underline-offset-4 hover:underline">
           Pay with Venmo
@@ -149,7 +143,7 @@ export function AccountPanel({
         <h2 className="font-display text-2xl tracking-tight">Delete account</h2>
         <p className="text-sm leading-6 text-muted-foreground">
           Deletes your profile, messages, body-weight entries, and workout logs.
-          An App Store or Play subscription has to be canceled in that store.
+          This site does not bill a card, so there is no charge to cancel.
         </p>
         <form
           className="grid gap-3"
