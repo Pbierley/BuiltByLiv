@@ -3,7 +3,7 @@ import "server-only";
 import { formatCalendarDate } from "@/lib/dates";
 import { formatMeters, membership, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
 import { fromKilograms } from "@/lib/units";
-import { ConfigError, createSupabase } from "@/lib/supabase/server";
+import { ConfigError, createServiceClient, createSupabase } from "@/lib/supabase/server";
 import { programProgress } from "@/lib/phases";
 
 export type Viewer = {
@@ -415,11 +415,20 @@ export async function listHistory(viewer: Viewer) {
   }));
 }
 
+export type ClientWorkout = {
+  id: string;
+  title: string;
+  date: string;
+  state: "finished" | "in progress";
+  detail: string;
+};
+
 export type Thread = {
   id: string;
   name: string;
   email: string;
   status: "Trial" | "Member";
+  workouts: ClientWorkout[];
   messages: { id: string; from: "liv" | "client"; at: string; body: string }[];
 };
 
@@ -427,7 +436,7 @@ export async function listThreads(adminId: string): Promise<Thread[]> {
   const supabase = await createSupabase();
   const { data: members, error } = await supabase
     .from("profiles")
-    .select("id, email, display_name, entitlements(status)")
+    .select("id, email, display_name, unit, entitlements(status)")
     .eq("role", "member")
     .order("display_name");
   if (error) throw error;
@@ -438,6 +447,14 @@ export async function listThreads(adminId: string): Promise<Thread[]> {
     .order("created_at");
   if (notesError) throw notesError;
 
+  const units = new Map(
+    (members ?? []).map((member) => [
+      member.id,
+      member.unit === "kg" ? ("kg" as const) : ("lb" as const),
+    ]),
+  );
+  const workouts = await workoutsByMember([...units.keys()], units);
+
   return (members ?? []).map((member) => {
     const entitlement = first(member.entitlements);
     return {
@@ -445,6 +462,7 @@ export async function listThreads(adminId: string): Promise<Thread[]> {
       name: member.display_name,
       email: member.email,
       status: entitlement?.status === "trialing" ? "Trial" : "Member",
+      workouts: workouts.get(member.id) ?? [],
       messages: (notes ?? [])
         .filter((note) => note.member_id === member.id)
         .map((note) => ({
@@ -455,6 +473,60 @@ export async function listThreads(adminId: string): Promise<Thread[]> {
         })),
     };
   });
+}
+
+async function workoutsByMember(memberIds: string[], units: Map<string, "lb" | "kg">) {
+  const grouped = new Map<string, ClientWorkout[]>();
+  if (!memberIds.length) return grouped;
+  let admin;
+  try {
+    admin = createServiceClient();
+  } catch (error) {
+    if (error instanceof ConfigError) return grouped;
+    throw error;
+  }
+
+  const columns =
+    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(exercises(name)))";
+  const withDistance = await admin
+    .from("workout_sessions")
+    .select(columns)
+    .in("user_id", memberIds)
+    .order("started_at", { ascending: false })
+    .limit(500);
+  const sessions =
+    withDistance.error && schemaMentions(withDistance.error, "distance_meters")
+      ? await admin
+          .from("workout_sessions")
+          .select(
+            "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
+          )
+          .in("user_id", memberIds)
+          .order("started_at", { ascending: false })
+          .limit(500)
+      : withDistance;
+  if (sessions.error) throw sessions.error;
+
+  for (const session of sessions.data ?? []) {
+    const sets = Array.isArray(session.session_sets) ? session.session_sets : [];
+    const finished = Boolean(session.completed_at);
+    if (!finished && sets.length === 0) continue;
+    const when = session.completed_at ?? session.started_at;
+    const list = grouped.get(session.user_id) ?? [];
+    list.push({
+      id: session.id,
+      title: session.title_snapshot,
+      date: formatCalendarDate(when),
+      state: finished ? "finished" : "in progress",
+      detail: describeSets(sets, units.get(session.user_id) ?? "lb"),
+    });
+    grouped.set(session.user_id, list);
+  }
+
+  for (const [memberId, list] of grouped) {
+    grouped.set(memberId, list.slice(0, 40));
+  }
+  return grouped;
 }
 
 export async function listOwnMessages(viewer: Viewer) {

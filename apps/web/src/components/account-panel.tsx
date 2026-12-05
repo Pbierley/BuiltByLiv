@@ -75,7 +75,7 @@ export function AccountPanel({
       <section className="grid gap-3 border border-border bg-card p-5">
         <h2 className="font-display text-2xl tracking-tight">Message Liv</h2>
         <p className="text-sm leading-6 text-muted-foreground">
-          Liv can reply here. She cannot see your weigh-ins or set logs.
+          Liv can see the workouts you finish and reply here. Weigh-ins stay private. A reply is not emailed.
         </p>
         <ol className="grid gap-3">
           {messages.map((message) => (

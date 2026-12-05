@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { sendMessage } from "@/lib/actions";
@@ -13,11 +13,20 @@ type Note = {
   body: string;
 };
 
+export type ClientWorkout = {
+  id: string;
+  title: string;
+  date: string;
+  state: "finished" | "in progress";
+  detail: string;
+};
+
 export type Thread = {
   id: string;
   name: string;
   email: string;
   status: "Trial" | "Member";
+  workouts: ClientWorkout[];
   messages: Note[];
 };
 
@@ -32,6 +41,7 @@ export function ClientMessages({
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const replyRef = useRef<HTMLTextAreaElement>(null);
   const selected = threads.find((thread) => thread.id === selectedId) ?? null;
 
   useEffect(() => {
@@ -72,9 +82,9 @@ export function ClientMessages({
         <div>
           <h2 className="font-display text-3xl tracking-tight">Clients</h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Write coaching notes. Replies stay on this screen for this visit
-            and are not delivered. Weigh-ins and set logs stay private to the
-            member.
+            Finished workouts are listed on each client. A reply shows on their
+            Account page the next time they open it. It is not emailed.
+            Weigh-ins stay private.
           </p>
         </div>
         <ul className="grid gap-2">
@@ -98,7 +108,10 @@ export function ClientMessages({
                     </span>
                   </span>
                   <span className="line-clamp-2 text-sm text-muted-foreground">
-                    {last?.body}
+                    {thread.workouts.length
+                      ? `${thread.workouts.length} ${thread.workouts.length === 1 ? "workout" : "workouts"}`
+                      : "No workouts yet"}
+                    {last?.body ? ` · ${last.body}` : ""}
                   </span>
                   {waiting ? (
                     <span className="text-xs text-primary">Waiting on you</span>
@@ -135,6 +148,34 @@ export function ClientMessages({
                 </p>
               </div>
             </div>
+            <div className="grid max-h-80 gap-2 overflow-y-auto">
+              <p className="text-xs uppercase tracking-[0.16em] text-primary">Workouts</p>
+              {selected.workouts.length ? (
+                selected.workouts.map((workout) => (
+                  <article key={workout.id} className="grid gap-2 border border-border px-3 py-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-medium">{workout.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {workout.state === "finished" ? "Finished" : "In progress"} · {workout.date}
+                      </p>
+                    </div>
+                    <p className="text-sm leading-6 text-muted-foreground">{workout.detail}</p>
+                    <button
+                      type="button"
+                      className="w-fit text-sm text-primary underline-offset-4 hover:underline"
+                      onClick={() => {
+                        setDraft(`On ${workout.title} (${workout.date}): `);
+                        replyRef.current?.focus();
+                      }}
+                    >
+                      Give feedback
+                    </button>
+                  </article>
+                ))
+              ) : (
+                <p className="text-sm text-muted-foreground">No finished workouts yet.</p>
+              )}
+            </div>
             <ol className="grid gap-3">
               {selected.messages.map((message) => (
                 <li
@@ -155,11 +196,13 @@ export function ClientMessages({
             </ol>
             <div className="grid gap-3">
               <Textarea
+                ref={replyRef}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 rows={3}
-                placeholder={`Reply to ${selected.name.split(" ")[0]}`}
-                aria-label={`Message to ${selected.name}`}
+                maxLength={2000}
+                placeholder={`Feedback for ${selected.name.split(" ")[0]}`}
+                aria-label={`Feedback for ${selected.name}`}
               />
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
               <Button type="button" className="h-11 w-fit" onClick={() => void send()}>
