@@ -64,15 +64,15 @@ function Landing({ day }: { day: PublicDay }) {
   const featured = day.featured;
   return (
     <div>
-      <section className="mx-auto grid w-full max-w-6xl items-end gap-10 px-5 py-16 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:py-24">
+      <section className="mx-auto w-full max-w-6xl px-5 py-16 lg:py-20">
         <div>
           <p className="text-xs uppercase tracking-[0.18em] text-primary">
             What this is
           </p>
-          <h1 className="mt-4 max-w-xl font-display text-5xl leading-[0.95] tracking-tight text-balance sm:text-7xl">
+          <h1 className="mt-4 max-w-3xl font-display text-5xl leading-[0.95] tracking-tight text-balance sm:text-6xl lg:text-7xl">
             Liv&apos;s strength program, online.
           </h1>
-          <p className="mt-6 max-w-lg text-lg leading-8 text-muted-foreground">
+          <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
             She writes the workouts. You open the day, watch a demo of each
             exercise, and write down what you actually did. The first{" "}
             {membership.trialDays} days are free. After that, one $
@@ -89,18 +89,20 @@ function Landing({ day }: { day: PublicDay }) {
           </div>
         </div>
 
-        <article className="border border-border bg-card p-5 text-foreground sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <article
+          className={`mt-12 border border-border bg-card p-5 text-foreground sm:p-6 lg:mt-16 lg:p-8 ${featured.hasVideo ? "lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-10" : ""}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 lg:col-start-2">
             <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
               {day.title}
             </p>
             <Badge>{featured.prescription}</Badge>
           </div>
           {featured.hasVideo ? (
-            <div className="mt-6 flex justify-center bg-black">
+            <div className="mt-6 flex justify-center bg-black lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:mt-0 lg:w-[15.75rem] lg:bg-transparent">
               <video
                 key={featured.id}
-                className="max-h-[36rem] w-auto max-w-full"
+                className="max-h-[36rem] w-auto max-w-full lg:h-[28rem] lg:w-[15.75rem] lg:max-w-none lg:object-contain"
                 controls
                 playsInline
                 preload="metadata"
@@ -108,29 +110,33 @@ function Landing({ day }: { day: PublicDay }) {
               />
             </div>
           ) : null}
-          <h2 className="mt-6 font-display text-4xl tracking-tight">{featured.name}</h2>
-          <p className="mt-2 text-muted-foreground">
-            Liv&apos;s plan · {featured.prescription} · {featured.rest}
-          </p>
-          {featured.cue ? <p className="mt-4 text-sm">{featured.cue}</p> : null}
-          {featured.coaching ? (
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{featured.coaching}</p>
-          ) : null}
-          <p className="mt-6 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-            Sample log
-          </p>
-          <ol className="mt-3 grid gap-4">
-            {featured.samples.map((sample, index) => (
-              <li key={`${featured.id}-${index}`} className="grid gap-2">
-                <p className="text-sm text-muted-foreground">Set {index + 1}</p>
-                <SampleFields
-                  feature={featured}
-                  sample={sample}
-                  open={index === featured.samples.length - 1}
-                />
-              </li>
-            ))}
-          </ol>
+          <div className="mt-6 lg:col-start-2 lg:mt-5">
+            <h2 className="font-display text-4xl tracking-tight">{featured.name}</h2>
+            <p className="mt-2 text-muted-foreground">
+              Liv&apos;s plan · {featured.prescription} · {featured.rest}
+            </p>
+            {featured.cue ? <p className="mt-4 text-sm">{featured.cue}</p> : null}
+            {featured.coaching ? (
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{featured.coaching}</p>
+            ) : null}
+          </div>
+          <div className="mt-6 lg:col-start-2 lg:mt-6">
+            <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+              Sample log
+            </p>
+            <ol className="mt-3 grid gap-4 xl:grid-cols-3">
+              {featured.samples.map((sample, index) => (
+                <li key={`${featured.id}-${index}`} className="grid gap-2">
+                  <p className="text-sm text-muted-foreground">Set {index + 1}</p>
+                  <SampleFields
+                    feature={featured}
+                    sample={sample}
+                    open={index === featured.samples.length - 1}
+                  />
+                </li>
+              ))}
+            </ol>
+          </div>
         </article>
       </section>
 
