@@ -154,19 +154,11 @@ export async function signOut() {
   redirect("/");
 }
 
-export async function signInWithApple() {
-  await beginProviderSignIn("apple");
-}
-
 export async function signInWithGoogle() {
-  await beginProviderSignIn("google");
-}
-
-async function beginProviderSignIn(provider: "apple" | "google") {
   const supabase = await createSupabase();
   const origin = siteOrigin((await headers()).get("origin"));
   const { data, error } = await supabase.auth.signInWithOAuth({
-    provider,
+    provider: "google",
     options: { redirectTo: `${origin}/auth/callback?next=/app` },
   });
   if (error || !data.url) redirect("/login?error=provider");
