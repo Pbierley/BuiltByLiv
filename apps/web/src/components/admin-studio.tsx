@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
 import { AdminEditor } from "@/components/admin-editor";
 import { AdminFinances } from "@/components/admin-finances";
 import { AdminInvites } from "@/components/admin-invites";
@@ -21,6 +22,7 @@ export function AdminStudio({
   qrUrl,
   invites,
   sex,
+  pinnedExerciseId,
 }: {
   programs: { id: string; title: string }[];
   workouts: Workout[];
@@ -30,6 +32,7 @@ export function AdminStudio({
   qrUrl: string | null;
   invites: InviteRecord[];
   sex: "female" | "male" | null;
+  pinnedExerciseId: string;
 }) {
   const [section, setSection] = useState<Section>("workouts");
   const [waiting, setWaiting] = useState(
@@ -72,12 +75,14 @@ export function AdminStudio({
               Finances
             </Tab>
           </div>
-          <Link
-            href="/"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            View site
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" className="h-10 bg-background" asChild>
+              <Link href="/app">Open the app</Link>
+            </Button>
+            <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
+              Landing page
+            </Link>
+          </div>
         </div>
       </header>
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-5 sm:py-8">
@@ -87,6 +92,7 @@ export function AdminStudio({
             programs={programs}
             workouts={workouts}
             phases={phases}
+            pinnedExerciseId={pinnedExerciseId}
           />
         </div>
         <div className={section === "clients" ? undefined : "hidden"}>

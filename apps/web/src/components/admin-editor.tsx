@@ -34,6 +34,7 @@ import {
   createWorkout,
   deleteWorkout,
   renameWorkout,
+  pinLandingExercise,
   reorderWorkouts,
   saveWorkoutWarmup,
   updateExercise,
@@ -45,10 +46,12 @@ export function AdminEditor({
   programs,
   workouts,
   phases,
+  pinnedExerciseId,
 }: {
   programs: { id: string; title: string }[];
   workouts: Workout[];
   phases: Phase[];
+  pinnedExerciseId: string;
 }) {
   const router = useRouter();
   const library = workouts;
@@ -88,6 +91,8 @@ export function AdminEditor({
   function setPendingOrder(ids: string[] | null) {
     setPendingOrderState(ids ? { key: orderKey, ids } : null);
   }
+  const [pinnedId, setPinnedId] = useState(pinnedExerciseId);
+  const [pinning, setPinning] = useState(false);
   const [movingId, setMovingId] = useState("");
   const [orderError, setOrderError] = useState("");
   const clip = editing ? videos[editing.id] : draftVideo;
@@ -105,6 +110,20 @@ export function AdminEditor({
     setExerciseId(pendingExerciseId);
     setAddingExercise(false);
     setPendingExerciseId(null);
+  }
+
+  async function pinToLanding(exerciseId: string) {
+    setPinning(true);
+    setError("");
+    setSaved(false);
+    const result = await pinLandingExercise(exerciseId);
+    setPinning(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setPinnedId(exerciseId);
+    router.refresh();
   }
 
   function clearDraftVideo() {
@@ -343,6 +362,9 @@ export function AdminEditor({
                     className="min-w-0 px-3 py-2 text-left text-sm"
                   >
                     <span className="block">{item.title}</span>
+                    {item.exercises.some((exercise) => exercise.id === pinnedId) ? (
+                      <span className="block text-xs text-primary">On the landing page</span>
+                    ) : null}
                   </button>
                   <div className="flex flex-col border-l border-border">
                     <button
@@ -587,6 +609,7 @@ export function AdminEditor({
               )}
             >
               {item.movements?.length ? `${item.name} · Circuit` : item.name}
+              {item.id === pinnedId ? " · Landing" : ""}
             </button>
           ))}
           <button
@@ -738,7 +761,22 @@ export function AdminEditor({
         </div>
 
         <div className="grid gap-2">
-          <p className="text-sm font-medium">Demo video</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">Demo video</p>
+            {editing ? (
+              <Button
+                type="button"
+                variant={pinnedId === editing.id ? "default" : "outline"}
+                disabled={pinning || pinnedId === editing.id}
+                onClick={() => pinToLanding(editing.id)}
+              >
+                {pinnedId === editing.id ? "Pinned to the landing page" : "Pin to the landing page"}
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Pinning puts this demo on the landing page with a sample of these sets. The last set stays blank.
+          </p>
           <VideoUpload
             fileName={clip?.name ?? (editing?.hasVideo ? "Current demo" : "")}
             previewUrl={

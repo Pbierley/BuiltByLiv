@@ -32,7 +32,7 @@ import {
   ConfigError,
 } from "@/lib/supabase/server";
 import { accessEndsAt, membership, normalizeRepTarget } from "@/lib/content";
-import { getViewer } from "@/lib/queries";
+import { getViewer, storeLandingPin } from "@/lib/queries";
 
 export type ActionResult = { error?: string; ok?: boolean; message?: string };
 
@@ -1194,6 +1194,37 @@ async function qrKind(file: File) {
     return "webp" as const;
   }
   return null;
+}
+
+export async function pinLandingExercise(exerciseId: string): Promise<ActionResult> {
+  const parsed = videoIdSchema.safeParse(exerciseId);
+  if (!parsed.success) return { error: "That exercise could not be pinned." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can pin the landing page." };
+
+  let admin;
+  try {
+    admin = createServiceClient();
+  } catch {
+    return { error: "The landing page could not be updated." };
+  }
+
+  const { data: link } = await admin
+    .from("workout_exercises")
+    .select("id, exercises(published, video_path)")
+    .eq("id", parsed.data)
+    .maybeSingle();
+  const exercise = Array.isArray(link?.exercises) ? link.exercises[0] : link?.exercises;
+  if (!link || !exercise) return { error: "That exercise was not found." };
+  if (!exercise.published) return { error: "Publish the exercise before pinning it." };
+  if (!exercise.video_path) return { error: "Add a demo video before pinning this exercise." };
+
+  const problem = await storeLandingPin(admin, parsed.data);
+  if (problem) return { error: problem };
+
+  revalidatePath("/");
+  revalidatePath("/admin");
+  return { ok: true };
 }
 
 export async function saveVenmoSettings(formData: FormData): Promise<ActionResult> {

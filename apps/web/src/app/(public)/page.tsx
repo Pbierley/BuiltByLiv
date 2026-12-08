@@ -1,7 +1,10 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { membership, venmo } from "@/lib/content";
+import { gobletDay, landingDay, type LandingFeature, type LandingSample, type PublicDay } from "@/lib/queries";
+import { Input } from "@/components/ui/input";
 
 const steps = [
   {
@@ -46,6 +49,20 @@ const prices = [
 
 export default function HomePage() {
   return (
+    <Suspense fallback={<Landing day={gobletDay} />}>
+      <LiveDay />
+    </Suspense>
+  );
+}
+
+async function LiveDay() {
+  const day = await landingDay();
+  return <Landing day={day} />;
+}
+
+function Landing({ day }: { day: PublicDay }) {
+  const featured = day.featured;
+  return (
     <div>
       <section className="mx-auto grid w-full max-w-6xl items-end gap-10 px-5 py-16 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:py-24">
         <div>
@@ -75,19 +92,45 @@ export default function HomePage() {
         <article className="border border-border bg-card p-5 text-foreground sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-              Example log
+              {day.title}
             </p>
-            <Badge>Set 3 of 3</Badge>
+            <Badge>{featured.prescription}</Badge>
           </div>
-          <h2 className="mt-6 font-display text-4xl tracking-tight">
-            Back squat
-          </h2>
-          <p className="mt-2 text-muted-foreground">Liv&apos;s plan · 3 × 8 · 2 min rest</p>
-          <div className="mt-6 grid gap-2">
-            <SetRow set="1" detail="135 lb × 8" done />
-            <SetRow set="2" detail="145 lb × 8" done />
-            <SetRow set="3" detail="Log this set" />
-          </div>
+          {featured.hasVideo ? (
+            <div className="mt-6 flex justify-center bg-black">
+              <video
+                key={featured.id}
+                className="max-h-[36rem] w-auto max-w-full"
+                controls
+                playsInline
+                preload="metadata"
+                src={`/api/videos/${featured.id}`}
+              />
+            </div>
+          ) : null}
+          <h2 className="mt-6 font-display text-4xl tracking-tight">{featured.name}</h2>
+          <p className="mt-2 text-muted-foreground">
+            Liv&apos;s plan · {featured.prescription} · {featured.rest}
+          </p>
+          {featured.cue ? <p className="mt-4 text-sm">{featured.cue}</p> : null}
+          {featured.coaching ? (
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{featured.coaching}</p>
+          ) : null}
+          <p className="mt-6 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+            Sample log
+          </p>
+          <ol className="mt-3 grid gap-4">
+            {featured.samples.map((sample, index) => (
+              <li key={`${featured.id}-${index}`} className="grid gap-2">
+                <p className="text-sm text-muted-foreground">Set {index + 1}</p>
+                <SampleFields
+                  feature={featured}
+                  sample={sample}
+                  open={index === featured.samples.length - 1}
+                />
+              </li>
+            ))}
+          </ol>
         </article>
       </section>
 
@@ -148,6 +191,36 @@ export default function HomePage() {
       </section>
 
       <section className="border-t border-border">
+        <div className="mx-auto w-full max-w-6xl px-5 py-16">
+          <p className="text-xs uppercase tracking-[0.18em] text-primary">
+            One of Liv&apos;s days
+          </p>
+          <h2 className="mt-3 font-display text-4xl tracking-tight">{day.title}</h2>
+          <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">{day.summary}</p>
+          <ol className="mt-8 divide-y divide-border border border-border bg-card">
+            {day.exercises.map((exercise, index) => (
+              <li
+                key={exercise.name}
+                className={`flex flex-col gap-1 px-4 py-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6 ${exercise.name === featured.name ? "bg-accent" : ""}`}
+              >
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    {String(index + 1).padStart(2, "0")} {exercise.name}
+                  </p>
+                  {exercise.cue ? (
+                    <p className="text-sm text-muted-foreground">{exercise.cue}</p>
+                  ) : null}
+                </div>
+                <p className="shrink-0 text-sm text-muted-foreground">
+                  {exercise.prescription} · {exercise.rest}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section className="border-t border-border">
         <div className="mx-auto grid w-full max-w-6xl gap-8 px-5 py-16 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-primary">
@@ -182,20 +255,61 @@ export default function HomePage() {
   );
 }
 
-function SetRow({
-  set,
-  detail,
-  done = false,
+function SampleFields({
+  feature,
+  sample,
+  open,
 }: {
-  set: string;
-  detail: string;
-  done?: boolean;
+  feature: LandingFeature;
+  sample: LandingSample;
+  open: boolean;
+}) {
+  if (feature.trackingType === "duration") {
+    return (
+      <SampleInput label="Seconds" value={sample.seconds} open={open} wide />
+    );
+  }
+  if (feature.trackingType === "distance") {
+    return <SampleInput label="Meters" value={sample.meters} open={open} wide />;
+  }
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {feature.trackingType === "weight_reps" ? (
+        <SampleInput label="lb" value={sample.weight} open={open} />
+      ) : null}
+      <SampleInput
+        label="Reps"
+        value={sample.reps}
+        open={open}
+        wide={feature.trackingType === "reps"}
+      />
+    </div>
+  );
+}
+
+function SampleInput({
+  label,
+  value,
+  open,
+  wide = false,
+}: {
+  label: string;
+  value: string;
+  open: boolean;
+  wide?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between border border-border px-3 py-3 text-sm">
-      <span className="text-muted-foreground">Set {set}</span>
-      <span className={done ? "text-foreground" : "text-primary"}>{detail}</span>
-    </div>
+    <label className={`grid gap-1 text-xs text-muted-foreground ${wide ? "col-span-2" : ""}`}>
+      {label}
+      <Input
+        readOnly
+        tabIndex={-1}
+        className="h-11 text-base"
+        defaultValue={value}
+        placeholder={open ? "Log this set" : undefined}
+        aria-label={open ? `${label}, still open` : label}
+      />
+    </label>
   );
 }
 

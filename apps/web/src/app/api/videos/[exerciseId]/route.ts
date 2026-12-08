@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { landingPinId } from "@/lib/queries";
 import { createServiceClient, createSupabase } from "@/lib/supabase/server";
 import { videoIdSchema } from "@/lib/validation";
 
@@ -14,7 +15,7 @@ export async function GET(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return new NextResponse("Sign in required", { status: 401 });
+  if (!user) return publicPinnedVideo(id.data);
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -51,5 +52,26 @@ export async function GET(
     .createSignedUrl(exercise.video_path, 60 * 60);
   if (error || !data?.signedUrl) return new NextResponse("Unavailable", { status: 404 });
 
+  return NextResponse.redirect(data.signedUrl);
+}
+
+async function publicPinnedVideo(exerciseId: string) {
+  const pinned = await landingPinId();
+  if (exerciseId !== pinned) return new NextResponse("Not found", { status: 404 });
+
+  const admin = createServiceClient();
+  const { data: exercise } = await admin
+    .from("exercises")
+    .select("video_path, published")
+    .eq("id", exerciseId)
+    .maybeSingle();
+  if (!exercise?.video_path || !exercise.published) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  const { data, error } = await admin.storage
+    .from("exercise-videos")
+    .createSignedUrl(exercise.video_path, 60 * 60);
+  if (error || !data?.signedUrl) return new NextResponse("Unavailable", { status: 404 });
   return NextResponse.redirect(data.signedUrl);
 }

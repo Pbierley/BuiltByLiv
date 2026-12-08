@@ -51,7 +51,13 @@ export function MemberShell({
   viewer,
 }: {
   children: React.ReactNode;
-  viewer: { name: string; email: string; statusLabel: string; sex?: "female" | "male" | null };
+  viewer: {
+    name: string;
+    email: string;
+    statusLabel: string;
+    role?: "member" | "admin";
+    sex?: "female" | "male" | null;
+  };
 }) {
   const path = usePathname();
 
@@ -67,6 +73,14 @@ export function MemberShell({
         <p className="mt-4 text-sm text-muted-foreground">
           {viewer.statusLabel}
         </p>
+        {viewer.role === "admin" ? (
+          <Link
+            href="/admin"
+            className="mt-4 border border-primary px-3 py-2.5 text-center text-sm font-medium text-primary"
+          >
+            Admin
+          </Link>
+        ) : null}
         <nav className="mt-8 grid gap-1">
           {items.map((item) => (
             <NavLink key={item.href} item={item} path={path} />
@@ -81,9 +95,19 @@ export function MemberShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 md:hidden">
           <Logo href="/app" markClassName="size-12" />
-          <p className="shrink-0 text-sm text-muted-foreground">
-            {viewer.statusLabel}
-          </p>
+          <div className="flex min-w-0 items-center gap-2">
+            {viewer.role === "admin" ? (
+              <Link
+                href="/admin"
+                className="shrink-0 border border-primary px-3 py-1.5 text-sm font-medium text-primary"
+              >
+                Admin
+              </Link>
+            ) : null}
+            <p className="truncate text-sm text-muted-foreground">
+              {viewer.statusLabel}
+            </p>
+          </div>
         </header>
         <div className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:px-8 md:py-10 md:pb-10">
           {children}

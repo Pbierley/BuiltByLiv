@@ -6,6 +6,7 @@ import {
   ConfigError,
   getPaymentSettings,
   getViewer,
+  landingPinId,
   listInvites,
   listPhases,
   listPrograms,
@@ -32,13 +33,14 @@ async function AdminFrame() {
     throw error;
   }
   if (!viewer) return null;
-  const [programs, workouts, threads, phases, payment, invites] = await Promise.all([
+  const [programs, workouts, threads, phases, payment, invites, pinnedExerciseId] = await Promise.all([
     listPrograms(),
     listWorkouts(),
     listThreads(viewer.id),
     listPhases(),
     getPaymentSettings(),
     listInvites(),
+    landingPinId(),
   ]);
   return (
     <AdminStudio
@@ -50,6 +52,7 @@ async function AdminFrame() {
       qrUrl={payment.qrUrl}
       invites={invites}
       sex={viewer.sex}
+      pinnedExerciseId={pinnedExerciseId}
     />
   );
 }

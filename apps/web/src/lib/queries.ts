@@ -1,7 +1,7 @@
 import "server-only";
 
 import { formatCalendarDate } from "@/lib/dates";
-import { formatMeters, membership, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
+import { formatDuration, formatMeters, membership, restLabel, type Exercise, type LoggedSet, type Phase, type Program, type TrackingType, type Workout, type CircuitMovement } from "@/lib/content";
 import { fromKilograms } from "@/lib/units";
 import { ConfigError, createServiceClient, createSupabase } from "@/lib/supabase/server";
 import { programProgress } from "@/lib/phases";
@@ -881,6 +881,299 @@ function membershipOpen(
   if (!endsAt) return status !== "trialing";
   const end = Date.parse(endsAt);
   return !Number.isNaN(end) && end > Date.now();
+}
+
+export type PublicExercise = {
+  name: string;
+  prescription: string;
+  rest: string;
+  cue: string;
+  coaching: string;
+};
+
+export type LandingSample = {
+  weight: string;
+  reps: string;
+  seconds: string;
+  meters: string;
+};
+
+export type LandingFeature = {
+  id: string;
+  name: string;
+  prescription: string;
+  rest: string;
+  cue: string;
+  coaching: string;
+  hasVideo: boolean;
+  trackingType: TrackingType;
+  samples: LandingSample[];
+};
+
+export type PublicDay = {
+  title: string;
+  summary: string;
+  featured: LandingFeature;
+  exercises: PublicExercise[];
+};
+
+const fallbackPinId = "goblet-squat-a8eae0a55b56";
+const landingPinObject = "landing-pin/00000000-0000-4000-8000-000000000001";
+const exerciseIdPattern = /^[a-z0-9-]{1,80}$/;
+
+const emptySample: LandingSample = { weight: "", reps: "", seconds: "", meters: "" };
+
+export const gobletDay: PublicDay = {
+  title: "Lower Body + Core",
+  summary:
+    "Primarily for lower body strength. Introducing movements that we will build on as a foundation to Phase 2-4.",
+  featured: {
+    id: fallbackPinId,
+    name: "Goblet Squat",
+    prescription: "3 × 8-12",
+    rest: "1 min rest",
+    cue: "Purpose: Squat Foundation",
+    coaching: "Regression - Box squat if concerned about balance.",
+    hasVideo: true,
+    trackingType: "weight_reps",
+    samples: [
+      { weight: "15", reps: "8", seconds: "", meters: "" },
+      { weight: "20", reps: "10", seconds: "", meters: "" },
+      emptySample,
+    ],
+  },
+  exercises: [
+    { name: "Box Jump", prescription: "3 × 5", rest: "1 min rest", cue: "Purpose: Power", coaching: "" },
+    {
+      name: "Goblet Squat",
+      prescription: "3 × 8-12",
+      rest: "1 min rest",
+      cue: "Purpose: Squat Foundation",
+      coaching: "Regression - Box squat if concerned about balance.",
+    },
+    {
+      name: "Dumbbell RDL",
+      prescription: "3 × 8-10",
+      rest: "1:30 rest",
+      cue: "purpose: hinge pattern, glute and hamstring development",
+      coaching: "",
+    },
+    {
+      name: "Lunges",
+      prescription: "3 × 8",
+      rest: "1:30 rest",
+      cue: "Purpose: Balance, uni-lateral exercise, targets quads and builds into the \"running pattern\"",
+      coaching: "",
+    },
+    {
+      name: "Banded Glute Bridge",
+      prescription: "2 × 8-12",
+      rest: "1 min rest",
+      cue: "Purpose- Glutes / Abduction / Posterior Chain",
+      coaching: "",
+    },
+    {
+      name: "Kettlebell Farmers Hold Calf Raise",
+      prescription: "2 × 15",
+      rest: "0:45 rest",
+      cue: "Purpose- Calves, grip, stability",
+      coaching: "",
+    },
+    {
+      name: "Pilates Ball Dead Bug",
+      prescription: "3 × 8",
+      rest: "1 min rest",
+      cue: "Purpose: core, bracing, unilateral and transverse motor skills,",
+      coaching: "",
+    },
+    {
+      name: "Cardio- Jump Rope",
+      prescription: "3 × 2:00",
+      rest: "1 min rest",
+      cue: "HIIT / athletic coordination",
+      coaching: "",
+    },
+  ],
+};
+
+export async function landingPinId() {
+  try {
+    return await readPinnedLinkId(createServiceClient());
+  } catch {
+    return fallbackPinId;
+  }
+}
+
+export async function landingDay(): Promise<PublicDay> {
+  try {
+    const supabase = createServiceClient();
+    const pinnedId = await readPinnedLinkId(supabase);
+    const { data: link } = await supabase
+      .from("workout_exercises")
+      .select("workout_id")
+      .eq("id", pinnedId)
+      .maybeSingle();
+    const workoutId = link?.workout_id ?? "lower-body-core-ad70ad45ddd1";
+    return (await loadLandingDay(supabase, workoutId, pinnedId)) ?? gobletDay;
+  } catch {
+    return gobletDay;
+  }
+}
+
+async function readPinnedLinkId(supabase: ReturnType<typeof createServiceClient>) {
+  const { data, error } = await supabase
+    .from("payment_settings")
+    .select("pinned_link_id")
+    .eq("id", 1)
+    .maybeSingle();
+  const pinned = data?.pinned_link_id;
+  if (!error && typeof pinned === "string" && exerciseIdPattern.test(pinned)) return pinned;
+  const stored = await readStoredPin(supabase);
+  return stored ?? fallbackPinId;
+}
+
+async function readStoredPin(supabase: ReturnType<typeof createServiceClient>) {
+  const { data, error } = await supabase.storage.from("exercise-videos").download(landingPinObject);
+  if (error || !data) return null;
+  const text = (await data.text()).trim();
+  return exerciseIdPattern.test(text) ? text : null;
+}
+
+export async function storeLandingPin(
+  supabase: ReturnType<typeof createServiceClient>,
+  exerciseId: string,
+) {
+  const { error } = await supabase
+    .from("payment_settings")
+    .update({ pinned_link_id: exerciseId, updated_at: new Date().toISOString() })
+    .eq("id", 1);
+  if (!error) return null;
+  const missing =
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    `${error.message ?? ""}`.includes("pinned_link_id");
+  if (!missing) return "The landing page could not be updated.";
+  const { error: uploadError } = await supabase.storage.from("exercise-videos").upload(
+    landingPinObject,
+    new Blob([exerciseId], { type: "video/mp4" }),
+    { upsert: true, contentType: "video/mp4" },
+  );
+  return uploadError ? "The landing page could not be updated." : null;
+}
+
+async function loadLandingDay(
+  supabase: ReturnType<typeof createServiceClient>,
+  workoutId: string,
+  pinnedId: string,
+) {
+  const selectWithDistance =
+    "title, summary, workout_exercises(id, position, cue, tracking_type, sets, target_reps, target_reps_label, target_duration_seconds, target_distance_meters, rest_seconds, exercises(name, coaching, video_path, published))";
+  const selectPlain = selectWithDistance.replace(", target_distance_meters", "");
+  let result = await supabase
+    .from("workouts")
+    .select(selectWithDistance)
+    .eq("id", workoutId)
+    .eq("published", true)
+    .maybeSingle();
+  if (result.error && schemaMentions(result.error, "target_distance_meters")) {
+    result = await supabase
+      .from("workouts")
+      .select(selectPlain)
+      .eq("id", workoutId)
+      .eq("published", true)
+      .maybeSingle();
+  }
+  if (result.error || !result.data) return null;
+  const links = [...(result.data.workout_exercises ?? [])].sort(
+    (a, b) => (a.position ?? 0) - (b.position ?? 0),
+  );
+  const mapped = links.flatMap((link) => {
+    const exercise = Array.isArray(link.exercises) ? link.exercises[0] : link.exercises;
+    if (!exercise?.name || exercise.published === false) return [];
+    const trackingType = landingTracking(link.tracking_type);
+    const reps = link.target_reps_label?.trim() || link.target_reps;
+    const prescription =
+      trackingType === "duration"
+        ? `${link.sets} × ${formatDuration(link.target_duration_seconds ?? 0)}`
+        : trackingType === "distance"
+          ? `${link.sets} × ${formatMeters(Number(link.target_distance_meters ?? 0))}`
+          : `${link.sets} × ${reps ?? ""}`;
+    return [
+      {
+        id: link.id as string,
+        name: exercise.name as string,
+        prescription,
+        rest: restLabel(link.rest_seconds ?? 0),
+        cue: (link.cue?.trim() ?? "") as string,
+        coaching: (exercise.coaching?.trim() ?? "") as string,
+        hasVideo: Boolean(exercise.video_path),
+        trackingType,
+        samples: sampleSets(link, trackingType),
+      },
+    ];
+  });
+  const featured =
+    mapped.find((exercise) => exercise.id === pinnedId) ??
+    mapped.find((exercise) => exercise.id === fallbackPinId) ??
+    mapped[0];
+  if (!featured) return null;
+  return {
+    title: result.data.title as string,
+    summary: (result.data.summary ?? "") as string,
+    featured,
+    exercises: mapped.map(({ name, prescription, rest, cue, coaching }) => ({
+      name,
+      prescription,
+      rest,
+      cue,
+      coaching,
+    })),
+  };
+}
+
+function landingTracking(value: string): TrackingType {
+  if (value === "reps" || value === "duration" || value === "distance") return value;
+  return "weight_reps";
+}
+
+function sampleSets(
+  link: {
+    sets?: number | null;
+    target_reps?: number | null;
+    target_reps_label?: string | null;
+    target_duration_seconds?: number | null;
+    target_distance_meters?: number | string | null;
+  },
+  trackingType: TrackingType,
+): LandingSample[] {
+  const count = Math.min(Math.max(link.sets ?? 1, 1), 12);
+  const [low, high] = repEnds(link.target_reps_label, link.target_reps);
+  const mid = Math.round((low + high) / 2);
+  return Array.from({ length: count }, (_, index) => {
+    if (index === count - 1) return emptySample;
+    if (trackingType === "duration") {
+      return { ...emptySample, seconds: String(link.target_duration_seconds ?? 0) };
+    }
+    if (trackingType === "distance") {
+      return { ...emptySample, meters: String(Number(link.target_distance_meters ?? 0)) };
+    }
+    if (trackingType === "reps") return { ...emptySample, reps: String(low) };
+    return {
+      ...emptySample,
+      weight: String(15 + index * 5),
+      reps: String(index === 0 ? low : mid),
+    };
+  });
+}
+
+function repEnds(label: string | null | undefined, target: number | null | undefined) {
+  const nums = (label ?? "")
+    .match(/\d+/g)
+    ?.map(Number)
+    .filter((value) => value >= 1 && value <= 500) ?? [];
+  const low = nums[0] ?? (target && target > 0 ? target : 8);
+  const high = nums[1] ?? low;
+  return [low, high] as const;
 }
 
 function daysUntil(iso: string | null) {
