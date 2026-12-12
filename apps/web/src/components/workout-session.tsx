@@ -187,38 +187,39 @@ export function WorkoutSession({
               playsInline
               src={`/api/videos/${exercise.id}`}
             />
-          ) : null}
-          <div className="overflow-hidden border border-border bg-card text-foreground">
-            <div className="flex aspect-video flex-col justify-between p-5">
-              <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                Demo
-              </p>
-              <div className="grid justify-items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPlaying((value) => !value)}
-                  className="grid size-16 place-items-center bg-primary text-primary-foreground"
-                  aria-label={playing ? "Pause demo" : "Play demo"}
-                >
-                  {playing ? (
-                    <Pause className="size-6" aria-hidden />
-                  ) : (
-                    <Play className="size-6 translate-x-0.5" aria-hidden />
-                  )}
-                </button>
-                <p className="font-display text-2xl">{exercise.name}</p>
+          ) : (
+            <div className="overflow-hidden border border-border bg-card text-foreground">
+              <div className="flex aspect-video flex-col justify-between p-5">
+                <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                  Demo
+                </p>
+                <div className="grid justify-items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPlaying((value) => !value)}
+                    className="grid size-16 place-items-center bg-primary text-primary-foreground"
+                    aria-label={playing ? "Pause demo" : "Play demo"}
+                  >
+                    {playing ? (
+                      <Pause className="size-6" aria-hidden />
+                    ) : (
+                      <Play className="size-6 translate-x-0.5" aria-hidden />
+                    )}
+                  </button>
+                  <p className="font-display text-2xl">{exercise.name}</p>
+                </div>
+                <label className="grid gap-2 text-xs text-muted-foreground">
+                  Playback
+                  <input
+                    type="range"
+                    defaultValue={playing ? 35 : 0}
+                    aria-label="Playback position"
+                    className="accent-primary"
+                  />
+                </label>
               </div>
-              <label className="grid gap-2 text-xs text-muted-foreground">
-                Playback
-                <input
-                  type="range"
-                  defaultValue={playing ? 35 : 0}
-                  aria-label="Playback position"
-                  className="accent-primary"
-                />
-              </label>
             </div>
-          </div>
+          )}
           <div className="grid gap-2 border border-border bg-card p-5">
             <p className="text-xs uppercase tracking-[0.16em] text-primary">
               How to perform it
