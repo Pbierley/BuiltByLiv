@@ -431,14 +431,31 @@ export type Thread = {
   messages: { id: string; from: "liv" | "client"; at: string; body: string }[];
 };
 
+const testerEmail = "p.bierley@yahoo.com";
+
 export async function listThreads(adminId: string): Promise<Thread[]> {
   const supabase = await createSupabase();
+  const profileColumns = "id, email, display_name, unit, entitlements(status)";
   const { data: members, error } = await supabase
     .from("profiles")
-    .select("id, email, display_name, unit, entitlements(status)")
+    .select(profileColumns)
     .eq("role", "member")
     .order("display_name");
   if (error) throw error;
+
+  const tester = await supabase
+    .from("profiles")
+    .select(profileColumns)
+    .eq("email", testerEmail)
+    .maybeSingle();
+  if (tester.error) throw tester.error;
+
+  const people = [...(members ?? [])];
+  const testerProfile = tester.data;
+  if (testerProfile && !people.some((person) => person.id === testerProfile.id)) {
+    people.push(testerProfile);
+    people.sort((a, b) => a.display_name.localeCompare(b.display_name));
+  }
 
   const { data: notes, error: notesError } = await supabase
     .from("messages")
@@ -447,14 +464,14 @@ export async function listThreads(adminId: string): Promise<Thread[]> {
   if (notesError) throw notesError;
 
   const units = new Map(
-    (members ?? []).map((member) => [
+    people.map((member) => [
       member.id,
       member.unit === "kg" ? ("kg" as const) : ("lb" as const),
     ]),
   );
   const workouts = await workoutsByMember([...units.keys()], units);
 
-  return (members ?? []).map((member) => {
+  return people.map((member) => {
     const entitlement = first(member.entitlements);
     return {
       id: member.id,
