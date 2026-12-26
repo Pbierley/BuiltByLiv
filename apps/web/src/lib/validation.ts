@@ -175,6 +175,17 @@ export const saleAmountSchema = z.object({
   amount: z.number().min(0).max(100_000),
 });
 
+export const expenseSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  amount: z.number().positive().max(100_000),
+  spentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+export const recurringExpenseSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  amount: z.number().positive().max(100_000),
+});
+
 export function parseVenmoUsername(
   value: string,
 ): { username: string | null } | { error: string } {

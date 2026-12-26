@@ -616,6 +616,193 @@ export async function listInvites(): Promise<InviteRecord[]> {
   });
 }
 
+export type RecurringExpense = {
+  id: string;
+  name: string;
+  amount: number;
+  dayOfMonth: number;
+  startsOn: string;
+};
+
+export type ExpenseCharge = {
+  id: string;
+  name: string;
+  amount: number;
+  spentOn: string;
+  spentOnLabel: string;
+  recurring: boolean;
+};
+
+export type ExpenseBook = {
+  recurring: RecurringExpense[];
+  charges: ExpenseCharge[];
+};
+
+export const expenseStoreObject = "finances/00000000-0000-4000-8000-000000000002";
+
+const supabaseExpense = {
+  id: "supabase",
+  name: "Supabase",
+  amount_cents: 2665,
+  day_of_month: 26,
+  starts_on: "2026-12-26",
+};
+
+type ExpenseRuleRow = {
+  id: string;
+  name: string;
+  amount_cents: number;
+  day_of_month: number;
+  starts_on: string;
+  active?: boolean;
+};
+
+type ExpenseRow = {
+  id: string;
+  name: string;
+  amount_cents: number;
+  spent_on: string;
+};
+
+type ExpenseStore = {
+  recurring: ExpenseRuleRow[];
+  expenses: ExpenseRow[];
+};
+
+export async function listExpenseBook(): Promise<ExpenseBook> {
+  const today = calendarToday();
+  const table = await readExpenseTables();
+  if (table) return expenseBook(table, today);
+  const stored = await readExpenseStore();
+  return expenseBook(stored, today);
+}
+
+async function readExpenseTables(): Promise<ExpenseStore | null> {
+  const supabase = await createSupabase();
+  const rules = await supabase
+    .from("expense_rules")
+    .select("id, name, amount_cents, day_of_month, starts_on, active")
+    .order("name");
+  if (rules.error) {
+    if (relationMissing(rules.error)) return null;
+    throw rules.error;
+  }
+  const expenses = await supabase
+    .from("expenses")
+    .select("id, name, amount_cents, spent_on")
+    .order("spent_on", { ascending: false });
+  if (expenses.error) {
+    if (relationMissing(expenses.error)) return null;
+    throw expenses.error;
+  }
+  const recurring = (rules.data ?? []) as ExpenseRuleRow[];
+  if (!recurring.some((rule) => rule.id === supabaseExpense.id)) {
+    const inserted = await supabase.from("expense_rules").insert(supabaseExpense).select("id");
+    if (!inserted.error) recurring.push({ ...supabaseExpense, active: true });
+  }
+  return {
+    recurring: recurring.filter((rule) => rule.active !== false),
+    expenses: (expenses.data ?? []) as ExpenseRow[],
+  };
+}
+
+export async function readExpenseStore(): Promise<ExpenseStore> {
+  try {
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.storage.from("exercise-videos").download(expenseStoreObject);
+    if (error || !data) return seedExpenseStore();
+    const parsed = JSON.parse(await data.text()) as ExpenseStore;
+    const store = {
+      recurring: Array.isArray(parsed.recurring) ? parsed.recurring : [],
+      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+    };
+    if (!store.recurring.some((rule) => rule.id === supabaseExpense.id)) {
+      store.recurring.push(supabaseExpense);
+      await writeExpenseStore(store);
+    }
+    return store;
+  } catch {
+    return seedExpenseStore();
+  }
+}
+
+export async function writeExpenseStore(store: ExpenseStore) {
+  const supabase = createServiceClient();
+  const { error } = await supabase.storage.from("exercise-videos").upload(
+    expenseStoreObject,
+    new Blob([JSON.stringify(store)], { type: "video/mp4" }),
+    { upsert: true, contentType: "video/mp4" },
+  );
+  return error ? "The expense could not be saved." : null;
+}
+
+function seedExpenseStore(): ExpenseStore {
+  return { recurring: [supabaseExpense], expenses: [] };
+}
+
+function expenseBook(store: ExpenseStore, today: string): ExpenseBook {
+  const recurring = store.recurring.map((rule) => ({
+    id: rule.id,
+    name: rule.name,
+    amount: rule.amount_cents / 100,
+    dayOfMonth: rule.day_of_month,
+    startsOn: rule.starts_on,
+  }));
+  const charges = [
+    ...store.expenses.map((expense) => ({
+      id: expense.id,
+      name: expense.name,
+      amount: expense.amount_cents / 100,
+      spentOn: expense.spent_on,
+      spentOnLabel: formatCalendarDate(expense.spent_on),
+      recurring: false,
+    })),
+    ...recurring.flatMap((rule) => recurringCharges(rule, today)),
+  ].sort((a, b) => b.spentOn.localeCompare(a.spentOn) || a.name.localeCompare(b.name));
+  return { recurring, charges };
+}
+
+function recurringCharges(rule: RecurringExpense, today: string): ExpenseCharge[] {
+  const charges: ExpenseCharge[] = [];
+  let year = Number(rule.startsOn.slice(0, 4));
+  let month = Number(rule.startsOn.slice(5, 7));
+  let spentOn = isoDate(year, month, rule.dayOfMonth);
+  if (spentOn < rule.startsOn) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    spentOn = isoDate(year, month, rule.dayOfMonth);
+  }
+  while (spentOn <= today) {
+    charges.push({
+      id: `${rule.id}:${spentOn}`,
+      name: rule.name,
+      amount: rule.amount,
+      spentOn,
+      spentOnLabel: formatCalendarDate(spentOn),
+      recurring: true,
+    });
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    spentOn = isoDate(year, month, rule.dayOfMonth);
+  }
+  return charges;
+}
+
+function calendarToday() {
+  const now = new Date();
+  return isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+function isoDate(year: number, month: number, day: number) {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export async function openWorkoutId(viewer: Viewer) {
   const supabase = await createSupabase();
   const { data } = await supabase

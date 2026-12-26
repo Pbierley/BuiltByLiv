@@ -8,7 +8,7 @@ import { AdminEditor } from "@/components/admin-editor";
 import { AdminFinances } from "@/components/admin-finances";
 import { AdminInvites } from "@/components/admin-invites";
 import { ClientMessages, type Thread } from "@/components/client-messages";
-import type { InviteRecord } from "@/lib/queries";
+import type { ExpenseBook, InviteRecord } from "@/lib/queries";
 import type { Phase, Workout } from "@/lib/content";
 
 type Section = "workouts" | "clients" | "invites" | "finances";
@@ -21,6 +21,7 @@ export function AdminStudio({
   username,
   qrUrl,
   invites,
+  expenses,
   sex,
   pinnedExerciseId,
 }: {
@@ -31,6 +32,7 @@ export function AdminStudio({
   username: string | null;
   qrUrl: string | null;
   invites: InviteRecord[];
+  expenses: ExpenseBook;
   sex: "female" | "male" | null;
   pinnedExerciseId: string;
 }) {
@@ -102,7 +104,7 @@ export function AdminStudio({
           <AdminInvites username={username} qrUrl={qrUrl} invites={invites} />
         </div>
         <div className={section === "finances" ? undefined : "hidden"}>
-          <AdminFinances sales={invites} />
+          <AdminFinances sales={invites} expenses={expenses} />
         </div>
       </div>
     </div>

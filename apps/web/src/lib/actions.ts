@@ -18,6 +18,8 @@ import {
   MAX_QR_BYTES,
   inviteEmailSchema,
   saleAmountSchema,
+  expenseSchema,
+  recurringExpenseSchema,
   workoutOrderSchema,
   parseVenmoUsername,
   weighInSchema,
@@ -32,7 +34,12 @@ import {
   ConfigError,
 } from "@/lib/supabase/server";
 import { accessEndsAt, membership, normalizeRepTarget } from "@/lib/content";
-import { getViewer, storeLandingPin } from "@/lib/queries";
+import {
+  getViewer,
+  readExpenseStore,
+  storeLandingPin,
+  writeExpenseStore,
+} from "@/lib/queries";
 
 export type ActionResult = { error?: string; ok?: boolean; message?: string };
 
@@ -1405,6 +1412,115 @@ export async function updateSaleAmount(email: string, amount: number): Promise<A
   }
   revalidatePath("/admin");
   return { ok: true };
+}
+
+export async function addExpense(input: {
+  name: string;
+  amount: number;
+  spentOn: string;
+}): Promise<ActionResult> {
+  const parsed = expenseSchema.safeParse(input);
+  if (!parsed.success) return { error: "Check the expense name, amount, and date." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can add expenses." };
+
+  const cents = Math.round(parsed.data.amount * 100);
+  const supabase = await createSupabase();
+  const inserted = await supabase.from("expenses").insert({
+    name: parsed.data.name,
+    amount_cents: cents,
+    spent_on: parsed.data.spentOn,
+  });
+  if (!inserted.error) {
+    revalidatePath("/admin");
+    return { ok: true };
+  }
+  if (!relationMissing(inserted.error)) return { error: "The expense could not be saved." };
+
+  try {
+    const store = await readExpenseStore();
+    store.expenses.unshift({
+      id: crypto.randomUUID(),
+      name: parsed.data.name,
+      amount_cents: cents,
+      spent_on: parsed.data.spentOn,
+    });
+    const stored = await writeExpenseStore(store);
+    if (stored) return { error: stored };
+  } catch (error) {
+    if (error instanceof ConfigError) return { error: "Saving expenses is not configured yet." };
+    throw error;
+  }
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+export async function deleteExpense(expenseId: string): Promise<ActionResult> {
+  if (!/^[0-9a-f-]{36}$/.test(expenseId)) return { error: "That expense was not found." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can delete expenses." };
+
+  const supabase = await createSupabase();
+  const removed = await supabase.from("expenses").delete().eq("id", expenseId).select("id");
+  if (!removed.error) {
+    if (!removed.data?.length) return { error: "That expense was not found." };
+    revalidatePath("/admin");
+    return { ok: true };
+  }
+  if (!relationMissing(removed.error)) return { error: "The expense could not be deleted." };
+
+  try {
+    const store = await readExpenseStore();
+    const next = store.expenses.filter((expense) => expense.id !== expenseId);
+    if (next.length === store.expenses.length) return { error: "That expense was not found." };
+    store.expenses = next;
+    const stored = await writeExpenseStore(store);
+    if (stored) return { error: "The expense could not be deleted." };
+  } catch (error) {
+    if (error instanceof ConfigError) return { error: "Saving expenses is not configured yet." };
+    throw error;
+  }
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+export async function updateRecurringExpense(id: string, amount: number): Promise<ActionResult> {
+  const parsed = recurringExpenseSchema.safeParse({ id, amount });
+  if (!parsed.success) return { error: "Enter a dollar amount." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can edit expenses." };
+
+  const cents = Math.round(parsed.data.amount * 100);
+  const supabase = await createSupabase();
+  const updated = await supabase
+    .from("expense_rules")
+    .update({ amount_cents: cents })
+    .eq("id", parsed.data.id)
+    .select("id");
+  if (!updated.error) {
+    if (!updated.data?.length) return { error: "That expense was not found." };
+    revalidatePath("/admin");
+    return { ok: true };
+  }
+  if (!relationMissing(updated.error)) return { error: "The amount could not be saved." };
+
+  try {
+    const store = await readExpenseStore();
+    const rule = store.recurring.find((item) => item.id === parsed.data.id);
+    if (!rule) return { error: "That expense was not found." };
+    rule.amount_cents = cents;
+    const stored = await writeExpenseStore(store);
+    if (stored) return { error: "The amount could not be saved." };
+  } catch (error) {
+    if (error instanceof ConfigError) return { error: "Saving expenses is not configured yet." };
+    throw error;
+  }
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+function relationMissing(error: { code?: string }) {
+  return error.code === "42P01" || error.code === "PGRST205";
 }
 
 export async function acceptInviteSession(
