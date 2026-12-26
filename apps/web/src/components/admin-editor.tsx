@@ -32,6 +32,7 @@ import {
   addExercise,
   assignWorkoutPhase,
   createWorkout,
+  deleteProgram,
   deleteWorkout,
   renameWorkout,
   pinLandingExercise,
@@ -62,6 +63,7 @@ export function AdminEditor({
   const programWorkouts = library.filter(
     (workout) => workout.programId === programId,
   );
+  const selectedProgram = programs.find((program) => program.id === programId);
   const [workoutId, setWorkoutId] = useState(programWorkouts[0]?.id ?? "");
   const workout =
     programWorkouts.find((item) => item.id === workoutId) ?? programWorkouts[0];
@@ -324,6 +326,24 @@ export function AdminEditor({
               </button>
             );
           })}
+          {selectedProgram ? (
+            <DeleteProgram
+              key={`delete-program-${selectedProgram.id}`}
+              title={selectedProgram.title}
+              workoutCount={programWorkouts.length}
+              onDelete={async () => {
+                const result = await deleteProgram(selectedProgram.id);
+                if (result.error) return result.error;
+                const next = programs.find((program) => program.id !== selectedProgram.id);
+                setProgramId(next?.id ?? "");
+                setWorkoutId("");
+                setCreating(false);
+                setAddingExercise(false);
+                router.refresh();
+                return null;
+              }}
+            />
+          ) : null}
         </div>
         <div className="grid gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -995,6 +1015,77 @@ function PhaseChoice({
     >
       {children}
     </button>
+  );
+}
+
+function DeleteProgram({
+  title,
+  workoutCount,
+  onDelete,
+}: {
+  title: string;
+  workoutCount: number;
+  onDelete: () => Promise<string | null>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const detail =
+    workoutCount === 0
+      ? `This permanently removes ${title}.`
+      : `This permanently removes ${title} and its ${workoutCount} ${
+          workoutCount === 1 ? "workout" : "workouts"
+        }, including exercises, demo videos, and logs members saved for them.`;
+
+  return (
+    <div className="grid gap-3 border border-border bg-card p-3">
+      <div>
+        <p className="text-sm font-medium">Delete program</p>
+        <p className="mt-1 text-sm text-muted-foreground">{detail}</p>
+      </div>
+      {confirming ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={pending}
+            onClick={() => {
+              setConfirming(false);
+              setError("");
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="h-11"
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              void onDelete().then((message) => {
+                setError(message ?? "");
+                setPending(false);
+                if (!message) setConfirming(false);
+              });
+            }}
+          >
+            {pending ? "Deleting" : "Delete permanently"}
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-fit"
+          onClick={() => setConfirming(true)}
+        >
+          Delete program
+        </Button>
+      )}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
   );
 }
 

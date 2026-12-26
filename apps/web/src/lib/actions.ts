@@ -1062,6 +1062,60 @@ export async function attachExerciseVideo(exerciseId: string, path: string): Pro
   return { ok: true };
 }
 
+async function removeWorkout(admin: ServiceClient, workoutId: string) {
+  const { data: links, error: linkReadError } = await admin
+    .from("workout_exercises")
+    .select("id, exercise_id")
+    .eq("workout_id", workoutId);
+  if (linkReadError) return "The workout could not be deleted.";
+  const linkIds = (links ?? []).map((link) => link.id);
+  const exerciseIds = [...new Set((links ?? []).map((link) => link.exercise_id))];
+
+  if (linkIds.length) {
+    const { error: setError } = await admin
+      .from("session_sets")
+      .delete()
+      .in("workout_exercise_id", linkIds);
+    if (setError) return "The workout could not be deleted.";
+  }
+
+  const { error: sessionError } = await admin
+    .from("workout_sessions")
+    .delete()
+    .eq("workout_id", workoutId);
+  if (sessionError) return "The workout could not be deleted.";
+
+  if (linkIds.length) {
+    const { error } = await admin.from("workout_exercises").delete().in("id", linkIds);
+    if (error) return "The workout could not be deleted.";
+  }
+
+  if (exerciseIds.length) {
+    const { data: stillUsed } = await admin
+      .from("workout_exercises")
+      .select("exercise_id")
+      .in("exercise_id", exerciseIds);
+    const used = new Set((stillUsed ?? []).map((row) => row.exercise_id));
+    const removable = exerciseIds.filter((exerciseId) => !used.has(exerciseId));
+    if (removable.length) {
+      const { data: clips } = await admin
+        .from("exercises")
+        .select("video_path")
+        .in("id", removable);
+      const paths = (clips ?? [])
+        .map((clip) => clip.video_path)
+        .filter((path): path is string => Boolean(path));
+      const { error } = await admin.from("exercises").delete().in("id", removable);
+      if (error) return "The workout could not be deleted.";
+      if (paths.length) await admin.storage.from("exercise-videos").remove(paths);
+    }
+  }
+
+  const { error: workoutError } = await admin.from("workouts").delete().eq("id", workoutId);
+  if (workoutError) return "The workout could not be deleted.";
+  return null;
+}
+
 export async function deleteWorkout(workoutId: string): Promise<ActionResult> {
   if (!/^[a-z0-9-]{1,64}$/.test(workoutId)) return { error: "That workout was not found." };
   const viewer = await getViewer();
@@ -1082,61 +1136,59 @@ export async function deleteWorkout(workoutId: string): Promise<ActionResult> {
     .maybeSingle();
   if (!workout) return { error: "That workout was not found." };
 
-  const { data: links, error: linkReadError } = await admin
-    .from("workout_exercises")
-    .select("id, exercise_id")
-    .eq("workout_id", workout.id);
-  if (linkReadError) return { error: "The workout could not be deleted." };
-  const linkIds = (links ?? []).map((link) => link.id);
-  const exerciseIds = [...new Set((links ?? []).map((link) => link.exercise_id))];
-
-  if (linkIds.length) {
-    const { error: setError } = await admin
-      .from("session_sets")
-      .delete()
-      .in("workout_exercise_id", linkIds);
-    if (setError) return { error: "The workout could not be deleted." };
-  }
-
-  const { error: sessionError } = await admin
-    .from("workout_sessions")
-    .delete()
-    .eq("workout_id", workout.id);
-  if (sessionError) return { error: "The workout could not be deleted." };
-
-  if (linkIds.length) {
-    const { error } = await admin.from("workout_exercises").delete().in("id", linkIds);
-    if (error) return { error: "The workout could not be deleted." };
-  }
-
-  if (exerciseIds.length) {
-    const { data: stillUsed } = await admin
-      .from("workout_exercises")
-      .select("exercise_id")
-      .in("exercise_id", exerciseIds);
-    const used = new Set((stillUsed ?? []).map((row) => row.exercise_id));
-    const removable = exerciseIds.filter((exerciseId) => !used.has(exerciseId));
-    if (removable.length) {
-      const { data: clips } = await admin
-        .from("exercises")
-        .select("video_path")
-        .in("id", removable);
-      const paths = (clips ?? [])
-        .map((clip) => clip.video_path)
-        .filter((path): path is string => Boolean(path));
-      const { error } = await admin.from("exercises").delete().in("id", removable);
-      if (error) return { error: "The workout could not be deleted." };
-      if (paths.length) await admin.storage.from("exercise-videos").remove(paths);
-    }
-  }
-
-  const { error: workoutError } = await admin.from("workouts").delete().eq("id", workout.id);
-  if (workoutError) return { error: "The workout could not be deleted." };
+  const removed = await removeWorkout(admin, workout.id);
+  if (removed) return { error: removed };
 
   revalidatePath("/admin");
   revalidatePath("/app");
   revalidatePath("/app/programs");
   revalidatePath(`/app/workouts/${workout.id}`);
+  return { ok: true };
+}
+
+export async function deleteProgram(programId: string): Promise<ActionResult> {
+  if (!/^[a-z0-9-]{1,64}$/.test(programId)) return { error: "That program was not found." };
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "admin") return { error: "Only Liv can delete programs." };
+
+  let admin;
+  try {
+    admin = createServiceClient();
+  } catch (error) {
+    if (error instanceof ConfigError) return { error: "Deleting programs is not configured yet." };
+    throw error;
+  }
+
+  const { data: program } = await admin
+    .from("programs")
+    .select("id")
+    .eq("id", programId)
+    .maybeSingle();
+  if (!program) return { error: "That program was not found." };
+
+  const { data: workouts, error: workoutReadError } = await admin
+    .from("workouts")
+    .select("id")
+    .eq("program_id", program.id);
+  if (workoutReadError) return { error: "The program could not be deleted." };
+
+  for (const workout of workouts ?? []) {
+    const removed = await removeWorkout(admin, workout.id);
+    if (removed) return { error: "The program could not be deleted." };
+    revalidatePath(`/app/workouts/${workout.id}`);
+  }
+
+  const { error: phaseError } = await admin.from("phases").delete().eq("program_id", program.id);
+  if (phaseError) return { error: "The program could not be deleted." };
+
+  const { error: programError } = await admin.from("programs").delete().eq("id", program.id);
+  if (programError) return { error: "The program could not be deleted." };
+
+  revalidatePath("/");
+  revalidatePath("/admin");
+  revalidatePath("/app");
+  revalidatePath("/app/programs");
+  revalidatePath(`/app/programs/${program.id}`);
   return { ok: true };
 }
 
