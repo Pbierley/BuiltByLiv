@@ -19,6 +19,7 @@ import {
 } from "@/lib/content";
 import { cn } from "cn";
 import { saveSession } from "@/lib/actions";
+import { suggestedLoadLabel } from "@/lib/units";
 
 export function WorkoutSession({
   workout,
@@ -303,6 +304,11 @@ export function WorkoutSession({
                               trackingType={movement.trackingType}
                               unit={unit}
                               set={logged}
+                              suggestion={
+                                movement.trackingType === "weight_reps"
+                                  ? weightSuggestion(exercise, movement.position, index, unit)
+                                  : null
+                              }
                               running={running}
                               onStart={() => setRunningKey(running ? null : timerKey)}
                               onChange={(patch) => updateSet(part, index, patch)}
@@ -315,6 +321,11 @@ export function WorkoutSession({
                         trackingType={exercise.trackingType}
                         unit={unit}
                         set={set}
+                        suggestion={
+                          exercise.trackingType === "weight_reps"
+                            ? weightSuggestion(exercise, 1, index, unit)
+                            : null
+                        }
                         running={runningKey === `${exercise.id}:0:${index}`}
                         onStart={() => {
                           const timerKey = `${exercise.id}:0:${index}`;
@@ -362,6 +373,7 @@ function MovementLog({
   trackingType,
   unit,
   set,
+  suggestion,
   running,
   onStart,
   onChange,
@@ -369,6 +381,7 @@ function MovementLog({
   trackingType: Exercise["trackingType"];
   unit: "lb" | "kg";
   set: LoggedSet;
+  suggestion?: string | null;
   running: boolean;
   onStart: () => void;
   onChange: (patch: Partial<LoggedSet>) => void;
@@ -431,8 +444,23 @@ function MovementLog({
         onChange={(reps) => onChange({ reps })}
         className={trackingType === "reps" ? "col-span-2" : undefined}
       />
+      {suggestion ? <p className="col-span-2 text-xs text-primary">{suggestion}</p> : null}
     </div>
   );
+}
+
+function weightSuggestion(exercise: Exercise, movement: number, setIndex: number, unit: "lb" | "kg") {
+  const rows = (exercise.previous ?? []).filter(
+    (set) =>
+      (set.movement ?? 1) === movement &&
+      !set.skipped &&
+      set.weight != null &&
+      set.weight > 0,
+  );
+  const exact = rows.find((set) => set.setIndex === setIndex);
+  const previous = exact ?? rows.at(-1);
+  if (previous?.weight == null) return null;
+  return suggestedLoadLabel(previous.weight, unit);
 }
 
 function SetField({

@@ -67,6 +67,7 @@ export type Exercise = {
   restSeconds: number;
   logged: LoggedSet[];
   allLogs?: LoggedSet[];
+  previous?: LoggedSet[];
   movements?: CircuitMovement[];
   hasVideo?: boolean;
   published?: boolean;

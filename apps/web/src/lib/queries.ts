@@ -198,24 +198,13 @@ export async function getWorkoutForViewer(workoutId: string, viewer: Viewer) {
     }[];
   } | null;
 
-  const logged = new Map<string, LoggedSet[]>();
-  for (const set of session?.session_sets ?? []) {
-    const rows = logged.get(set.workout_exercise_id) ?? [];
-    rows.push({
-      setIndex: set.set_index,
-      movement: set.movement_position ?? 1,
-      reps: set.reps ?? undefined,
-      weight:
-        set.weight_kg == null ? undefined : fromKilograms(Number(set.weight_kg), viewer.unit),
-      durationSeconds: set.duration_seconds ?? undefined,
-      distanceMeters:
-        set.distance_meters == null ? undefined : Number(set.distance_meters),
-      skipped: set.skipped || undefined,
-    });
-    logged.set(set.workout_exercise_id, rows);
-  }
+  const logged = setsByExercise(session?.session_sets, viewer.unit);
+  const previousSession = (await loadPreviousSession(supabase, viewer.id, workoutId)) as {
+    session_sets?: SessionSetRow[];
+  } | null;
+  const previous = setsByExercise(previousSession?.session_sets, viewer.unit);
 
-  return toWorkout(data as unknown as WorkoutRow, [...logged.entries()]);
+  return toWorkout(data as unknown as WorkoutRow, [...logged.entries()], [...previous.entries()]);
 }
 
 export async function listWeighIns(viewer: Viewer) {
@@ -743,6 +732,66 @@ async function loadOpenSession(
   return null;
 }
 
+async function loadPreviousSession(
+  supabase: Awaited<ReturnType<typeof createSupabase>>,
+  userId: string,
+  workoutId: string,
+) {
+  const columns = [
+    "id, session_sets(workout_exercise_id, set_index, movement_position, reps, weight_kg, duration_seconds, distance_meters, skipped)",
+    "id, session_sets(workout_exercise_id, set_index, movement_position, reps, weight_kg, duration_seconds, skipped)",
+    "id, session_sets(workout_exercise_id, set_index, reps, weight_kg, duration_seconds, skipped)",
+  ];
+  for (const column of columns) {
+    const result = await supabase
+      .from("workout_sessions")
+      .select(column)
+      .eq("user_id", userId)
+      .eq("workout_id", workoutId)
+      .not("completed_at", "is", null)
+      .order("completed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!result.error) return result.data;
+    if (
+      !schemaMentions(result.error, "movement_position") &&
+      !schemaMentions(result.error, "distance_meters")
+    ) {
+      throw result.error;
+    }
+  }
+  return null;
+}
+
+type SessionSetRow = {
+  workout_exercise_id: string;
+  set_index: number;
+  movement_position?: number | null;
+  reps: number | null;
+  weight_kg: number | null;
+  duration_seconds: number | null;
+  distance_meters?: number | null;
+  skipped: boolean;
+};
+
+function setsByExercise(sets: SessionSetRow[] | undefined, unit: "lb" | "kg") {
+  const logged = new Map<string, LoggedSet[]>();
+  for (const set of sets ?? []) {
+    const rows = logged.get(set.workout_exercise_id) ?? [];
+    rows.push({
+      setIndex: set.set_index,
+      movement: set.movement_position ?? 1,
+      reps: set.reps ?? undefined,
+      weight: set.weight_kg == null ? undefined : fromKilograms(Number(set.weight_kg), unit),
+      durationSeconds: set.duration_seconds ?? undefined,
+      distanceMeters: set.distance_meters == null ? undefined : Number(set.distance_meters),
+      skipped: set.skipped || undefined,
+    });
+    logged.set(set.workout_exercise_id, rows);
+  }
+  return logged;
+}
+
 export async function listPhases(programId?: string): Promise<Phase[]> {
   const supabase = await createSupabase();
   let query = supabase
@@ -766,8 +815,13 @@ export async function listPhases(programId?: string): Promise<Phase[]> {
   }));
 }
 
-function toWorkout(row: WorkoutRow, logged: [string, LoggedSet[]][]): Workout {
+function toWorkout(
+  row: WorkoutRow,
+  logged: [string, LoggedSet[]][],
+  previous: [string, LoggedSet[]][] = [],
+): Workout {
   const byExercise = new Map(logged);
+  const previousByExercise = new Map(previous);
   const links = [...(row.workout_exercises ?? [])].sort((a, b) => a.position - b.position);
   const phase = first(row.phases);
   return {
@@ -804,6 +858,7 @@ function toWorkout(row: WorkoutRow, logged: [string, LoggedSet[]][]): Workout {
         restSeconds: link.rest_seconds,
         logged: logged.filter((set) => set),
         allLogs: sets,
+        previous: (previousByExercise.get(link.id) ?? []).filter((set) => set),
         movements: movements.length >= 2 ? movements : undefined,
         hasVideo: Boolean(exercise?.video_path),
         published: exercise?.published ?? true,
