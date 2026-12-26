@@ -404,12 +404,22 @@ export async function listHistory(viewer: Viewer) {
   }));
 }
 
+export type ClientSet = {
+  exercise: string;
+  set: number;
+  weight: string;
+  reps: string;
+  time: string;
+  distance: string;
+  skipped: boolean;
+};
+
 export type ClientWorkout = {
   id: string;
   title: string;
   date: string;
   state: "finished" | "in progress";
-  detail: string;
+  sets: ClientSet[];
 };
 
 export type Thread = {
@@ -475,28 +485,46 @@ async function workoutsByMember(memberIds: string[], units: Map<string, "lb" | "
     throw error;
   }
 
-  const columns =
-    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(exercises(name)))";
-  const withDistance = await admin
-    .from("workout_sessions")
-    .select(columns)
-    .in("user_id", memberIds)
-    .order("started_at", { ascending: false })
-    .limit(500);
-  const sessions =
-    withDistance.error && schemaMentions(withDistance.error, "distance_meters")
-      ? await admin
-          .from("workout_sessions")
-          .select(
-            "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
-          )
-          .in("user_id", memberIds)
-          .order("started_at", { ascending: false })
-          .limit(500)
-      : withDistance;
-  if (sessions.error) throw sessions.error;
+  const columns = [
+    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, movement_position, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(position, exercises(name), circuit_movements(position, name)))",
+    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, movement_position, reps, weight_kg, duration_seconds, skipped, workout_exercises(position, exercises(name), circuit_movements(position, name)))",
+    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, distance_meters, skipped, workout_exercises(exercises(name)))",
+    "id, user_id, title_snapshot, completed_at, started_at, session_sets(set_index, reps, weight_kg, duration_seconds, skipped, workout_exercises(exercises(name)))",
+  ];
+  type ClientSession = {
+    id: string;
+    user_id: string;
+    title_snapshot: string;
+    completed_at: string | null;
+    started_at: string;
+    session_sets?: ClientSessionSet[] | null;
+  };
+  let sessions: ClientSession[] | null = null;
+  let lastError: { message?: string; details?: string | null } | null = null;
+  for (const column of columns) {
+    const result = await admin
+      .from("workout_sessions")
+      .select(column)
+      .in("user_id", memberIds)
+      .order("started_at", { ascending: false })
+      .limit(500);
+    if (!result.error) {
+      sessions = (result.data ?? []) as unknown as ClientSession[];
+      break;
+    }
+    lastError = result.error;
+    if (
+      !schemaMentions(result.error, "movement_position") &&
+      !schemaMentions(result.error, "circuit_movements") &&
+      !schemaMentions(result.error, "distance_meters") &&
+      !schemaMentions(result.error, "position")
+    ) {
+      throw result.error;
+    }
+  }
+  if (!sessions) throw lastError ?? new Error("The client workouts could not be loaded.");
 
-  for (const session of sessions.data ?? []) {
+  for (const session of sessions) {
     const sets = Array.isArray(session.session_sets) ? session.session_sets : [];
     const finished = Boolean(session.completed_at);
     if (!finished && sets.length === 0) continue;
@@ -507,7 +535,7 @@ async function workoutsByMember(memberIds: string[], units: Map<string, "lb" | "
       title: session.title_snapshot,
       date: formatCalendarDate(when),
       state: finished ? "finished" : "in progress",
-      detail: describeSets(sets, units.get(session.user_id) ?? "lb"),
+      sets: clientSets(sets, units.get(session.user_id) ?? "lb"),
     });
     grouped.set(session.user_id, list);
   }
@@ -1423,6 +1451,71 @@ function daysUntil(iso: string | null) {
   const end = Date.parse(iso);
   if (Number.isNaN(end)) return 0;
   return Math.max(0, Math.ceil((end - Date.now()) / 86_400_000));
+}
+
+type ClientSessionSet = {
+  set_index: number;
+  movement_position?: number | null;
+  reps: number | null;
+  weight_kg: number | null;
+  duration_seconds: number | null;
+  distance_meters?: number | string | null;
+  skipped: boolean;
+  workout_exercises:
+    | {
+        position?: number | null;
+        exercises: { name: string } | { name: string }[] | null;
+        circuit_movements?: { position: number; name: string }[] | null;
+      }
+    | {
+        position?: number | null;
+        exercises: { name: string } | { name: string }[] | null;
+        circuit_movements?: { position: number; name: string }[] | null;
+      }[]
+    | null;
+};
+
+function clientSets(sets: ClientSessionSet[], unit: "lb" | "kg"): ClientSet[] {
+  return [...sets]
+    .sort((a, b) => {
+      const linkA = first(a.workout_exercises);
+      const linkB = first(b.workout_exercises);
+      const positionA = linkA?.position ?? 0;
+      const positionB = linkB?.position ?? 0;
+      if (positionA !== positionB) return positionA - positionB;
+      const movementA = a.movement_position ?? 1;
+      const movementB = b.movement_position ?? 1;
+      if (movementA !== movementB) return movementA - movementB;
+      return a.set_index - b.set_index;
+    })
+    .map((set) => {
+      const link = first(set.workout_exercises);
+      const exercise = first(link?.exercises ?? null);
+      const movementName = circuitMovementName(link?.circuit_movements, set.movement_position);
+      const name = movementName || exercise?.name?.trim() || "Exercise";
+      if (set.skipped) {
+        return {
+          exercise: name,
+          set: set.set_index + 1,
+          weight: "—",
+          reps: "Skipped",
+          time: "—",
+          distance: "—",
+          skipped: true,
+        };
+      }
+      return {
+        exercise: name,
+        set: set.set_index + 1,
+        weight:
+          set.weight_kg != null ? `${fromKilograms(Number(set.weight_kg), unit)} ${unit}` : "—",
+        reps: set.reps != null ? String(set.reps) : "—",
+        time: set.duration_seconds != null ? formatDuration(set.duration_seconds) : "—",
+        distance:
+          set.distance_meters != null ? formatMeters(Number(set.distance_meters)) : "—",
+        skipped: false,
+      };
+    });
 }
 
 function describeSets(

@@ -13,12 +13,22 @@ type Note = {
   body: string;
 };
 
+export type ClientSet = {
+  exercise: string;
+  set: number;
+  weight: string;
+  reps: string;
+  time: string;
+  distance: string;
+  skipped: boolean;
+};
+
 export type ClientWorkout = {
   id: string;
   title: string;
   date: string;
   state: "finished" | "in progress";
-  detail: string;
+  sets: ClientSet[];
 };
 
 export type Thread = {
@@ -148,18 +158,18 @@ export function ClientMessages({
                 </p>
               </div>
             </div>
-            <div className="grid max-h-80 gap-2 overflow-y-auto">
+            <div className="grid max-h-[36rem] gap-2 overflow-y-auto">
               <p className="text-xs uppercase tracking-[0.16em] text-primary">Workouts</p>
               {selected.workouts.length ? (
                 selected.workouts.map((workout) => (
-                  <article key={workout.id} className="grid gap-2 border border-border px-3 py-3">
+                  <article key={workout.id} className="grid gap-3 border border-border px-3 py-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="font-medium">{workout.title}</p>
                       <p className="text-xs text-muted-foreground">
                         {workout.state === "finished" ? "Finished" : "In progress"} · {workout.date}
                       </p>
                     </div>
-                    <p className="text-sm leading-6 text-muted-foreground">{workout.detail}</p>
+                    <WorkoutSets sets={workout.sets} />
                     <button
                       type="button"
                       className="w-fit text-sm text-primary underline-offset-4 hover:underline"
@@ -216,6 +226,49 @@ export function ClientMessages({
           </p>
         )}
       </section>
+    </div>
+  );
+}
+
+function WorkoutSets({ sets }: { sets: ClientSet[] }) {
+  if (!sets.length) {
+    return <p className="text-sm text-muted-foreground">No sets logged.</p>;
+  }
+  const showTime = sets.some((set) => set.time !== "—");
+  const showDistance = sets.some((set) => set.distance !== "—");
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-border text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            <th className="py-2 pr-2 font-medium sm:pr-3">Exercise</th>
+            <th className="w-10 py-2 pr-2 font-medium sm:pr-3">Set</th>
+            <th className="py-2 pr-2 font-medium sm:pr-3">Weight</th>
+            <th className="py-2 pr-2 font-medium sm:pr-3">Reps</th>
+            {showTime ? <th className="py-2 pr-2 font-medium sm:pr-3">Time</th> : null}
+            {showDistance ? <th className="py-2 font-medium">Distance</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {sets.map((set, index) => {
+            const firstOfExercise = index === 0 || sets[index - 1]?.exercise !== set.exercise;
+            return (
+              <tr key={`${set.exercise}-${set.set}-${index}`} className="border-b border-border last:border-b-0">
+                <td className="py-2 pr-2 align-top font-medium break-words sm:pr-3">
+                  {firstOfExercise ? set.exercise : ""}
+                </td>
+                <td className="py-2 pr-2 align-top text-muted-foreground sm:pr-3">{set.set}</td>
+                <td className="py-2 pr-2 align-top whitespace-nowrap sm:pr-3">{set.weight}</td>
+                <td className={cn("py-2 pr-2 align-top whitespace-nowrap sm:pr-3", set.skipped && "text-muted-foreground")}>
+                  {set.reps}
+                </td>
+                {showTime ? <td className="py-2 pr-2 align-top whitespace-nowrap sm:pr-3">{set.time}</td> : null}
+                {showDistance ? <td className="py-2 align-top whitespace-nowrap">{set.distance}</td> : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
