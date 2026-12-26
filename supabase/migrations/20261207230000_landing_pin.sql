@@ -1,5 +1,5 @@
--- Liv chooses which exercise demo and sample log appear on the landing page.
--- Run this in the Supabase SQL editor.
+-- Unused. The landing pin is stored in private storage, not on payment_settings.
+-- Do not run this. The app does not read pinned_link_id.
 
 alter table public.payment_settings
   add column if not exists pinned_link_id text;

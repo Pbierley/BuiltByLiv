@@ -1328,13 +1328,6 @@ export async function landingDay(): Promise<PublicDay> {
 }
 
 async function readPinnedLinkId(supabase: ReturnType<typeof createServiceClient>) {
-  const { data, error } = await supabase
-    .from("payment_settings")
-    .select("pinned_link_id")
-    .eq("id", 1)
-    .maybeSingle();
-  const pinned = data?.pinned_link_id;
-  if (!error && typeof pinned === "string" && exerciseIdPattern.test(pinned)) return pinned;
   const stored = await readStoredPin(supabase);
   return stored ?? fallbackPinId;
 }
@@ -1350,22 +1343,12 @@ export async function storeLandingPin(
   supabase: ReturnType<typeof createServiceClient>,
   exerciseId: string,
 ) {
-  const { error } = await supabase
-    .from("payment_settings")
-    .update({ pinned_link_id: exerciseId, updated_at: new Date().toISOString() })
-    .eq("id", 1);
-  if (!error) return null;
-  const missing =
-    error.code === "42703" ||
-    error.code === "PGRST204" ||
-    `${error.message ?? ""}`.includes("pinned_link_id");
-  if (!missing) return "The landing page could not be updated.";
-  const { error: uploadError } = await supabase.storage.from("exercise-videos").upload(
+  const { error } = await supabase.storage.from("exercise-videos").upload(
     landingPinObject,
     new Blob([exerciseId], { type: "video/mp4" }),
     { upsert: true, contentType: "video/mp4" },
   );
-  return uploadError ? "The landing page could not be updated." : null;
+  return error ? "The landing page could not be updated." : null;
 }
 
 async function loadLandingDay(
