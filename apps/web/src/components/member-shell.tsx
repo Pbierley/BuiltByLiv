@@ -7,6 +7,7 @@ import {
   History,
   House,
   LayoutGrid,
+  MessageSquare,
   Scale,
 } from "lucide-react";
 import { cn } from "cn";
@@ -41,6 +42,12 @@ const items = [
     active: (path: string) => path.startsWith("/app/history"),
   },
   {
+    href: "/app/feedback",
+    label: "Feedback",
+    icon: MessageSquare,
+    active: (path: string) => path.startsWith("/app/feedback"),
+  },
+  {
     href: "/app/account",
     label: "Account",
     icon: CircleUser,
@@ -66,7 +73,7 @@ export function MemberShell({
 }) {
   const path = usePathname();
   const unread = useUnreadLivMessage(viewer.id, notice);
-  const onAccount = path.startsWith("/app/account");
+  const onFeedback = path.startsWith("/app/feedback");
 
   return (
     <div
@@ -94,7 +101,7 @@ export function MemberShell({
               key={item.href}
               item={item}
               path={path}
-              unread={item.href === "/app/account" && Boolean(unread) && !onAccount}
+              unread={item.href === "/app/feedback" && Boolean(unread) && !onFeedback}
             />
           ))}
         </nav>
@@ -122,13 +129,13 @@ export function MemberShell({
           </div>
         </header>
         <div className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:px-8 md:py-10 md:pb-10">
-          {onAccount ? null : <MessageNotice userId={viewer.id} message={notice} />}
+          {onFeedback ? null : <MessageNotice userId={viewer.id} message={notice} />}
           {children}
         </div>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-6">
           {items.map((item) => {
             const active = item.active(path);
             const Icon = item.icon;
@@ -143,7 +150,7 @@ export function MemberShell({
                   aria-current={active ? "page" : undefined}
                 >
                   <Icon className="size-5" aria-hidden />
-                  {item.href === "/app/account" && unread && !onAccount ? (
+                  {item.href === "/app/feedback" && unread && !onFeedback ? (
                     <span className="absolute top-1.5 right-[calc(50%-1.15rem)] size-2.5 rounded-full bg-primary" />
                   ) : null}
                   {item.label}

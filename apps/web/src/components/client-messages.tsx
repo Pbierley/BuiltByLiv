@@ -93,7 +93,7 @@ export function ClientMessages({
           <h2 className="font-display text-3xl tracking-tight">Clients</h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
             Finished workouts are listed on each client. A reply shows on their
-            Account page the next time they open it. It is not emailed.
+            Feedback page the next time they open it. It is not emailed.
             Weigh-ins stay private.
           </p>
         </div>

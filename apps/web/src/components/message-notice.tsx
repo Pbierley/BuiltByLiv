@@ -46,12 +46,12 @@ export function MessageNotice({
 
   return (
     <Link
-      href="/app/account"
+      href="/app/feedback"
       className="mb-6 grid gap-1 border border-primary bg-card px-4 py-3"
     >
       <p className="text-xs uppercase tracking-[0.16em] text-primary">New message from Liv</p>
       <p className="line-clamp-2 text-sm leading-6">{unread.body}</p>
-      <p className="text-sm text-primary">Open Account to read it</p>
+      <p className="text-sm text-primary">Open Feedback to read it</p>
     </Link>
   );
 }

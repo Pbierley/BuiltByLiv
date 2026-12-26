@@ -5,32 +5,26 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/field";
 import { UnitToggle } from "@/components/unit-toggle";
 import { SexToggle } from "@/components/sex-toggle";
 import { membership, venmoNote } from "@/lib/content";
-import { deleteAccount, saveProfile, sendMessage, signOut } from "@/lib/actions";
+import { deleteAccount, saveProfile, signOut } from "@/lib/actions";
 
 export function AccountPanel({
   viewer,
-  messages,
 }: {
   viewer: {
-    id: string;
     name: string;
     email: string;
     unit: "lb" | "kg";
     sex: "female" | "male" | null;
     statusLabel: string;
   };
-  messages: { id: string; from: "liv" | "client"; at: string; body: string }[];
 }) {
   const router = useRouter();
   const [profileError, setProfileError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [messageError, setMessageError] = useState("");
   const [deleteError, setDeleteError] = useState("");
 
   return (
@@ -71,51 +65,6 @@ export function AccountPanel({
           Save profile
         </Button>
       </form>
-
-      <section className="grid gap-3 border border-border bg-card p-5">
-        <h2 className="font-display text-2xl tracking-tight">Message Liv</h2>
-        <p className="text-sm leading-6 text-muted-foreground">
-          Liv can see the workouts you finish and reply here. Weigh-ins stay private. A reply is not emailed.
-        </p>
-        <ol className="grid gap-3">
-          {messages.map((message) => (
-            <li
-              key={message.id}
-              className="border border-border px-3 py-3 text-sm leading-6"
-            >
-              <p className="mb-1 text-xs text-muted-foreground">
-                {message.from === "liv" ? "Liv" : "You"} · {message.at}
-              </p>
-              {message.body}
-            </li>
-          ))}
-        </ol>
-        <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          rows={3}
-          maxLength={2000}
-          placeholder="Write to Liv"
-          aria-label="Message to Liv"
-        />
-        {messageError ? <p className="text-sm text-destructive">{messageError}</p> : null}
-        <Button
-          type="button"
-          className="h-11 w-fit"
-          onClick={async () => {
-            const result = await sendMessage(viewer.id, draft);
-            if (result.error) {
-              setMessageError(result.error);
-              return;
-            }
-            setDraft("");
-            setMessageError("");
-            router.refresh();
-          }}
-        >
-          Send
-        </Button>
-      </section>
 
       <section className="grid gap-3 border border-border bg-card p-5">
         <h2 className="font-display text-2xl tracking-tight">Billing</h2>
