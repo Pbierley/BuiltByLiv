@@ -372,6 +372,7 @@ export async function sendMessage(memberId: string, body: string): Promise<Actio
   if (error) return { error: "The message could not be sent. Wait a moment and try again." };
   revalidatePath("/admin");
   revalidatePath("/app/account");
+  revalidatePath("/app", "layout");
   return { ok: true };
 }
 

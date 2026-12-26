@@ -579,6 +579,26 @@ export async function listOwnMessages(viewer: Viewer) {
   }));
 }
 
+export type LivNotice = {
+  id: string;
+  body: string;
+};
+
+export async function latestLivMessage(viewer: Viewer): Promise<LivNotice | null> {
+  const supabase = await createSupabase();
+  const { data, error } = await supabase
+    .from("messages")
+    .select("id, sender_id, body")
+    .eq("member_id", viewer.id)
+    .neq("sender_id", viewer.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return { id: data.id, body: data.body };
+}
+
 export type PaymentSettings = {
   username: string | null;
   qrUrl: string | null;

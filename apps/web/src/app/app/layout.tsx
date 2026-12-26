@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { MemberShell } from "@/components/member-shell";
 import { PageFallback } from "@/components/page-fallback";
 import { SetupNeeded } from "@/components/setup-needed";
-import { ConfigError, getViewer } from "@/lib/queries";
+import { ConfigError, getViewer, latestLivMessage } from "@/lib/queries";
 
 export default function MemberLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -23,5 +23,10 @@ async function MemberFrame({ children }: { children: React.ReactNode }) {
   }
   if (!viewer) redirect("/login");
   if (!viewer.acknowledged) redirect("/acknowledge");
-  return <MemberShell viewer={viewer}>{children}</MemberShell>;
+  const notice = await latestLivMessage(viewer);
+  return (
+    <MemberShell viewer={viewer} notice={notice}>
+      {children}
+    </MemberShell>
+  );
 }

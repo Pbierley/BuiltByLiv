@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { Logo } from "@/components/logo";
+import { MessageNotice, useUnreadLivMessage } from "@/components/message-notice";
+import type { LivNotice } from "@/lib/queries";
 
 const items = [
   {
@@ -49,17 +51,22 @@ const items = [
 export function MemberShell({
   children,
   viewer,
+  notice,
 }: {
   children: React.ReactNode;
   viewer: {
+    id: string;
     name: string;
     email: string;
     statusLabel: string;
     role?: "member" | "admin";
     sex?: "female" | "male" | null;
   };
+  notice: LivNotice | null;
 }) {
   const path = usePathname();
+  const unread = useUnreadLivMessage(viewer.id, notice);
+  const onAccount = path.startsWith("/app/account");
 
   return (
     <div
@@ -83,7 +90,12 @@ export function MemberShell({
         ) : null}
         <nav className="mt-8 grid gap-1">
           {items.map((item) => (
-            <NavLink key={item.href} item={item} path={path} />
+            <NavLink
+              key={item.href}
+              item={item}
+              path={path}
+              unread={item.href === "/app/account" && Boolean(unread) && !onAccount}
+            />
           ))}
         </nav>
         <p className="mt-auto pt-8 text-sm">
@@ -110,6 +122,7 @@ export function MemberShell({
           </div>
         </header>
         <div className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:px-8 md:py-10 md:pb-10">
+          {onAccount ? null : <MessageNotice userId={viewer.id} message={notice} />}
           {children}
         </div>
       </div>
@@ -124,12 +137,15 @@ export function MemberShell({
                 <Link
                   href={item.href}
                   className={cn(
-                    "flex flex-col items-center gap-1 px-0.5 py-2.5 text-[10px] leading-tight sm:text-[11px]",
+                    "relative flex flex-col items-center gap-1 px-0.5 py-2.5 text-[10px] leading-tight sm:text-[11px]",
                     active ? "text-primary" : "text-muted-foreground",
                   )}
                   aria-current={active ? "page" : undefined}
                 >
                   <Icon className="size-5" aria-hidden />
+                  {item.href === "/app/account" && unread && !onAccount ? (
+                    <span className="absolute top-1.5 right-[calc(50%-1.15rem)] size-2.5 rounded-full bg-primary" />
+                  ) : null}
                   {item.label}
                 </Link>
               </li>
@@ -144,9 +160,11 @@ export function MemberShell({
 function NavLink({
   item,
   path,
+  unread,
 }: {
   item: (typeof items)[number];
   path: string;
+  unread?: boolean;
 }) {
   const active = item.active(path);
   const Icon = item.icon;
@@ -162,7 +180,8 @@ function NavLink({
       )}
     >
       <Icon className="size-4" aria-hidden />
-      {item.label}
+      <span className="flex-1">{item.label}</span>
+      {unread ? <span className="size-2 rounded-full bg-primary" aria-label="Unread message" /> : null}
     </Link>
   );
 }
